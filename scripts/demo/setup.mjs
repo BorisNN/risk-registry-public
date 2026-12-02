@@ -80,6 +80,7 @@ async function configureDemo() {
       throw new Error("Права PostgreSQL-роли risk_registry_demo_app превышают допустимые для демо.");
     }
 
+    await client.query(await readFile(new URL("./0001_input.sql", import.meta.url), "utf8"));
     await client.query("commit");
     console.log(`Демо НФО подготовлено. Логин: ${email}`);
   } finally {

@@ -3848,9 +3848,10 @@ async function loadAccess(userId, includeDirectory) {
 	if (registryDemoEnabled()) {
 		const assigned = userId === registryDemoUserId;
 		const allows = Object.fromEntries(GRANT_KEYS.map(({ key }) => [key, assigned && key.startsWith("view.")]));
+		allows["demo.input"] = assigned;
 		return {
 			isAdmin: false, assigned, role: "eio" as const, allows, profiles: [],
-			roleTitle: assigned ? "Демо · просмотр" : "Роль не назначена",
+			roleTitle: assigned ? "Демо НФО" : "Роль не назначена",
 			email: "", label: assigned ? "Демо НФО" : "",
 			admins: [], members: [], grants: [], expertHolders: [],
 		};
