@@ -11,7 +11,7 @@ export const Route = createFileRoute("/login")({
 });
 
 function LoginPage() {
-  const { demo, signUp } = Route.useLoaderData();
+  const { demo, demoAccess, signUp } = Route.useLoaderData();
   const { user, isPending } = useCurrentUserState();
   const [mode, setMode] = useState<"in" | "up">("in");
   const [name, setName] = useState("");
@@ -81,6 +81,15 @@ function LoginPage() {
               ? "Войдите в учётную запись или зарегистрируйтесь. Доступные действия определяются вашей ролью."
               : "Войдите в учётную запись. Доступные действия определяются вашей ролью."}
         </p>
+
+        {demoAccess ? (
+          <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-sm bg-surface p-4 text-sm">
+            <dt className="text-muted">Демо-логин</dt>
+            <dd className="break-all font-mono">{demoAccess.email}</dd>
+            <dt className="text-muted">Демо-пароль</dt>
+            <dd className="break-all font-mono">{demoAccess.password}</dd>
+          </dl>
+        ) : null}
 
         <form onSubmit={submit} className="mt-8 grid gap-4">
           {signUp && (

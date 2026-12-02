@@ -481,8 +481,14 @@ export const removeOrg = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => (await store()).removeOrg(context.userId, data.employee, data.unit));
 
 export const signupAvailability = createServerFn({ method: "GET" }).handler(async () => {
-  const { registryDemoEnabled, registrySignupEnabled } = await import("../env.server");
-  return { demo: registryDemoEnabled(), signUp: registrySignupEnabled() };
+  const { env, registryDemoEnabled, registrySignupEnabled } = await import("../env.server");
+  const demo = registryDemoEnabled();
+  const password = demo ? env("REGISTRY_DEMO_PUBLIC_PASSWORD") : undefined;
+  return {
+    demo,
+    signUp: registrySignupEnabled(),
+    demoAccess: password ? { email: "demo-nfo@example.com", password } : null,
+  };
 });
 
 export const getAccess = createServerFn({ method: "GET" })
