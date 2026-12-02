@@ -1,4 +1,5 @@
 import { getRequest } from "@tanstack/react-start/server";
+import { registryDemoEnabled, registryDemoUserId } from "../env.server";
 import { auth, authConfigured } from "./server";
 
 /**
@@ -58,6 +59,7 @@ export async function getSessionUser(
   }
   const session = await auth.api.getSession({ headers });
   if (!session?.user) return null;
+  if (registryDemoEnabled() && session.user.id !== registryDemoUserId) return null;
   if (requireAssignment && !await hasRegistryAssignment(session.user.id)) return null;
   return { id: session.user.id, email: session.user.email ?? null };
 }

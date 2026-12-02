@@ -11,7 +11,7 @@ export const Route = createFileRoute("/login")({
 });
 
 function LoginPage() {
-  const { signUp } = Route.useLoaderData();
+  const { demo, demoAccess, signUp } = Route.useLoaderData();
   const { user, isPending } = useCurrentUserState();
   const [mode, setMode] = useState<"in" | "up">("in");
   const [name, setName] = useState("");
@@ -75,9 +75,21 @@ function LoginPage() {
         <p className="text-sm font-medium text-muted">Общий реестр</p>
         <h1 className="mt-2 text-3xl leading-tight">База рисков и контролей</h1>
         <p className="mt-3 text-sm text-muted">
-          {signUp ? "Войдите в учётную запись или зарегистрируйтесь." : "Войдите в учётную запись."}{" "}
-          Доступные действия определяются вашей ролью.
+          {demo
+            ? "Демо НФО. Войдите, чтобы посмотреть реестры и аналитику на вымышленных данных."
+            : signUp
+              ? "Войдите в учётную запись или зарегистрируйтесь. Доступные действия определяются вашей ролью."
+              : "Войдите в учётную запись. Доступные действия определяются вашей ролью."}
         </p>
+
+        {demoAccess ? (
+          <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-sm bg-surface p-4 text-sm">
+            <dt className="text-muted">Демо-логин</dt>
+            <dd className="break-all font-mono">{demoAccess.email}</dd>
+            <dt className="text-muted">Демо-пароль</dt>
+            <dd className="break-all font-mono">{demoAccess.password}</dd>
+          </dl>
+        ) : null}
 
         <form onSubmit={submit} className="mt-8 grid gap-4">
           {signUp && (
@@ -141,9 +153,11 @@ function LoginPage() {
           </Button>
         </form>
 
-        <p className="mt-8 text-sm text-muted">
-          Корпоративный вход пока не подключён. Используйте почту и пароль.
-        </p>
+        {!demo ? (
+          <p className="mt-8 text-sm text-muted">
+            Корпоративный вход пока не подключён. Используйте почту и пароль.
+          </p>
+        ) : null}
       </div>
     </main>
   );

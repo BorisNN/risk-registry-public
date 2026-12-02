@@ -4,12 +4,16 @@ import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { randomBytes } from "node:crypto";
 import { Pool } from "pg";
 import { ensureDbReady, getPglite } from "../db";
-import { env, registrySignupEnabled } from "../env.server";
+import { assertDemoDatabase, env, registryDemoEnabled, registrySignupEnabled } from "../env.server";
 import { pgliteDialect } from "./pglite-dialect";
 
 void ensureDbReady();
 
 const databaseUrl = env("DATABASE_URL");
+if (registryDemoEnabled()) {
+  assertDemoDatabase(databaseUrl);
+  if (env("VITE_AUTH_ENABLED") === "false") throw new Error("Демо-режим требует включённого входа");
+}
 const origin = env("BETTER_AUTH_URL") ?? "http://127.0.0.1:8080";
 const development = globalThis as typeof globalThis & { registryDevelopmentSecret?: string };
 
@@ -31,7 +35,10 @@ export const auth = betterAuth({
     : { dialect: pgliteDialect(() => getPglite()), type: "postgres" as const },
   trustedOrigins: [origin],
   emailAndPassword: { enabled: true, disableSignUp: !registrySignupEnabled() },
-  session: { cookieCache: { enabled: true, maxAge: 300 } },
+  session: {
+    ...(registryDemoEnabled() ? { expiresIn: 2 * 60 * 60, disableSessionRefresh: true } : {}),
+    cookieCache: { enabled: true, maxAge: 300 },
+  },
   advanced: {
     useSecureCookies: false,
     defaultCookieAttributes: { secure: true, sameSite: "lax", path: "/" },
