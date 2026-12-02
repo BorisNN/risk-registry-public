@@ -481,8 +481,8 @@ export const removeOrg = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => (await store()).removeOrg(context.userId, data.employee, data.unit));
 
 export const signupAvailability = createServerFn({ method: "GET" }).handler(async () => {
-  const { registrySignupEnabled } = await import("../env.server");
-  return { signUp: registrySignupEnabled() };
+  const { registryDemoEnabled, registrySignupEnabled } = await import("../env.server");
+  return { demo: registryDemoEnabled(), signUp: registrySignupEnabled() };
 });
 
 export const getAccess = createServerFn({ method: "GET" })

@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import { REFERENCE_GROUPS, canEditReference, type ReferenceInput, type ReferenceRow } from "./reference";
 import { planReferences } from "./reference-plan";
 import { getSql, type Sql } from "@/lib/db";
-import { appetiteAccess, incidentEventAccess, canAccessAuditPlan, continuityAccess, defaultGrantRows, isAppRole, isAuditPlanAbility, isRoleGrantConfigurable, levelRank, roleTitle } from "@/lib/registry/access";
+import { registryDemoEnabled, registryDemoUserId } from "@/lib/env.server";
+import { appetiteAccess, incidentEventAccess, canAccessAuditPlan, continuityAccess, defaultGrantRows, GRANT_KEYS, isAppRole, isAuditPlanAbility, isRoleGrantConfigurable, levelRank, roleTitle } from "@/lib/registry/access";
 import { summarizeWorkplace } from "@/lib/registry/workplace-analytics";
 import { normalizeDraft } from "@/lib/registry/draft";
 import { acceptanceGaps, classifyFileLink, materialAcceptanceChange } from "@/lib/registry/route";
@@ -3844,6 +3845,16 @@ export async function fetchEffectiveAccess(userId) {
 }
 
 async function loadAccess(userId, includeDirectory) {
+	if (registryDemoEnabled()) {
+		const assigned = userId === registryDemoUserId;
+		const allows = Object.fromEntries(GRANT_KEYS.map(({ key }) => [key, assigned && key.startsWith("view.")]));
+		return {
+			isAdmin: false, assigned, role: "eio" as const, allows, profiles: [],
+			roleTitle: assigned ? "Демо · просмотр" : "Роль не назначена",
+			email: "", label: assigned ? "Демо НФО" : "",
+			admins: [], members: [], grants: [], expertHolders: [],
+		};
+	}
 	const sql = await sqlClient();
 	const who = await identityOf(sql, userId);
 	if (who.emailVerified && who.email) {
