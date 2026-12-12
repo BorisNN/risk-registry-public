@@ -1,4 +1,4 @@
-import { authClient } from "@/lib/auth/client";
+import { authClient, rememberPreviewSession } from "@/lib/auth/client";
 
 function fail(error: { message?: string; code?: string } | null | undefined, fallback: string): Error {
   const code = error?.code ?? "";
@@ -16,6 +16,7 @@ function fail(error: { message?: string; code?: string } | null | undefined, fal
 export async function signInWithPassword(email: string, password: string): Promise<void> {
   const { data, error } = await authClient.signIn.email({ email: email.trim(), password });
   if (error || !data?.token) throw fail(error, "Не удалось войти");
+  rememberPreviewSession(data.token);
   await authClient.getSession();
 }
 
@@ -26,5 +27,6 @@ export async function signUpWithPassword(name: string, email: string, password: 
     password,
   });
   if (error || !data?.token) throw fail(error, "Не удалось создать учётную запись");
+  rememberPreviewSession(data.token);
   await authClient.getSession();
 }

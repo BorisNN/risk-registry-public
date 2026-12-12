@@ -1,6 +1,8 @@
 import { getRequest } from "@tanstack/react-start/server";
-import { registryDemoEnabled, registryDemoUserId } from "../env.server";
+import { gateIdentityEnabled } from "./gate-identity.server";
 import { auth, authConfigured } from "./server";
+import { TEST_ACCOUNTS } from "@/lib/registry/test-accounts";
+import { assertSafeProductionStart, trainingModeActive } from "@/lib/runtime-mode";
 
 /**
  * Server-side session resolution (server-only).
@@ -44,12 +46,21 @@ export class UnauthorizedError extends Error {
 
 export type VerifiedUser = { id: string; email: string | null };
 
-/** Resolve a verified session cookie or a caller-supplied API bearer token. */
+/**
+ * Resolve the signed-in user from the current request, or `null` when auth isn't
+ * configured / nobody is signed in. Safe to call from server functions and SSR
+ * loaders.
+ *
+ * `bearerToken` is for the LIVE PREVIEW: the app runs in a partitioned iframe
+ * whose cookies don't reach the server, so `authMiddleware` forwards the session
+ * as a bearer token, which we present as `Authorization: Bearer …` (the `bearer`
+ * plugin resolves it). When deployed no token is passed and the cookie is used.
+ */
 export async function getSessionUser(
   bearerToken?: string,
   requireAssignment = true,
 ): Promise<VerifiedUser | null> {
-  if (!authConfigured) return null;
+  if (!authConfigured && !gateIdentityEnabled()) return null;
   const request = getRequest();
   if (!request) return null;
   let headers = request.headers;
@@ -59,14 +70,28 @@ export async function getSessionUser(
   }
   const session = await auth.api.getSession({ headers });
   if (!session?.user) return null;
-  if (registryDemoEnabled() && session.user.id !== registryDemoUserId) return null;
   if (requireAssignment && !await hasRegistryAssignment(session.user.id)) return null;
   return { id: session.user.id, email: session.user.email ?? null };
 }
 
-/** Require a verified user and, by default, an active registry assignment. */
+/**
+ * Resolve the current user id for a server function, or throw when unauthorized.
+ * Prefer `authMiddleware` (`./middleware`), which calls this for you.
+ * - Auth enabled -> the verified session user id; throws
+ *   `UnauthorizedError` when signed out. Works in the sandbox preview too (real
+ *   sign-in via the baked preview client).
+ * - Auth disabled (`VITE_AUTH_ENABLED=false`) + `DATABASE_URL` set -> throw (fail
+ *   closed): one shared dev user on a real database would let every visitor
+ *   read/write everyone's rows.
+ * - Auth disabled + no database -> the shared dev user id. Без флага учебного
+ *   режима (VITE_TRAINING_MODE=true) у него нет ни ролей, ни прав администратора
+ *   (RR-151): `loadAccess` отвечает «нет доступа».
+ */
 export async function requireUserId(bearerToken?: string, requireAssignment = true): Promise<string> {
-  if (!authConfigured) {
+  // RR-151: рабочая сборка с опасной настройкой не обслуживает запросы, даже если
+  // защитный модуль запуска не сработал (например, при запуске в обход Nitro).
+  assertSafeProductionStart();
+  if (!authConfigured && !gateIdentityEnabled()) {
     if (databaseConfigured) {
       throw new Error(
         "Auth is disabled (VITE_AUTH_ENABLED=false) but DATABASE_URL is set — " +
@@ -79,6 +104,18 @@ export async function requireUserId(bearerToken?: string, requireAssignment = tr
   if (!user) throw new UnauthorizedError();
   if (requireAssignment && !await hasRegistryAssignment(user.id)) throw new Error("Доступ к реестру ещё не назначен");
   return user.id;
+}
+
+const TRAINING_IDS = new Set<string>(Object.values(TEST_ACCOUNTS).map((account) => account.id));
+
+/**
+ * Учебный вход только в учебном режиме (флаг VITE_TRAINING_MODE=true, вход выключен,
+ * базы нет). Без флага подмена через `rr-training-user` отклоняется (RR-151).
+ */
+export function trainingOverride(asked: unknown): string | null {
+  if (authConfigured || databaseConfigured || !trainingModeActive()) return null;
+  if (typeof asked !== "string" || !TRAINING_IDS.has(asked)) return null;
+  return asked;
 }
 
 async function hasRegistryAssignment(userId: string): Promise<boolean> {

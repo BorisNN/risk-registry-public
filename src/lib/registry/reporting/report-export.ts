@@ -1,3 +1,4 @@
+import { csvCell } from "../csv.ts";
 import { writeWorkbook, zip, type SheetGrid } from "../xlsx.ts";
 import { COLUMNS, PACK_STATUS, PERIOD_LABELS, type ReportPack, type ReportCell } from "./report-model.ts";
 import { SCENARIO_TYPES, type StressRow } from "./stress-model.ts";
@@ -5,12 +6,6 @@ import { SCENARIO_TYPES, type StressRow } from "./stress-model.ts";
 export type ReportFormat = "xlsx" | "csv" | "xbrl";
 const QUARTER = { Q1: "Q1", H1: "Q2", "9M": "Q3", Y: "Q4" } as const;
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
-function csvCell(value: ReportCell) {
-  const plain = value == null ? "" : String(value);
-  const safe = typeof value === "string" && /^(?:[\t\r\n]|\s*[=+@-])/.test(plain) ? "'" + plain : plain;
-  return '"' + safe.replaceAll('"', '""') + '"';
-}
 
 export function exportXbrl0420721(_pack: ReportPack) {
   return { available: false as const, message: "Подключите и проверьте таксономию Банка России для выбранного отчётного периода." };

@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Shell } from "@/components/shell";
 import { Button, ErrorNote, PageHeader, PageSkeleton, Panel, TextInput } from "@/components/ui";
-import { clearRegistryFn, getAccess } from "@/lib/registry/api";
+import { clearRegistryFn, getAccess, seedDemo } from "@/lib/registry/api";
 import { messageOf } from "@/lib/registry/format";
 import { useAuthedQuery, useRefresh } from "@/lib/registry/use-data";
 
@@ -33,6 +33,13 @@ function ServiceOperations() {
 
   return <div className="grid gap-5">
     <PageHeader title="Сервисные операции" />
+    <Panel className="grid justify-items-start gap-3">
+      <h2 className="text-xl">Заменить учебным каталогом</h2>
+      <p className="text-sm text-muted">Текущие справочники и записи реестра будут заменены учебным снимком. Учётные записи и роли сохранятся.</p>
+      <Button variant="danger" disabled={busy} onClick={() => {
+        if (window.confirm("Заменить текущие данные учебным снимком?")) void run(() => seedDemo(), "Учебный каталог загружен");
+      }}>Заменить учебным каталогом</Button>
+    </Panel>
     <Panel className="grid justify-items-start gap-3">
       <h2 className="text-xl">Очистить реестр</h2>
       <p className="text-sm text-muted">Операция удаляет данные реестра. Справочники, роли и учётные записи сохранятся. Введите ОЧИСТИТЬ для подтверждения.</p>

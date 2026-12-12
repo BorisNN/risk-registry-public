@@ -1,4 +1,8 @@
 // @ts-nocheck
+import { ensureDict, renameDictionaryReferences } from "./dictionary-data";
+import { identityOf, deactivatedInDirectory } from "./assigned-roles-data";
+export { deactivatedInDirectory } from "./assigned-roles-data";
+import { cachedAccess } from "../request-context.server";
 import type { ProcessRow, RiskRow } from "./types";
 import { groupByOwner } from "./performance";
 import { normalizePage, pageResult } from "./pagination";
@@ -7,8 +11,7 @@ import { createHash } from "node:crypto";
 import { REFERENCE_GROUPS, canEditReference, type ReferenceInput, type ReferenceRow } from "./reference";
 import { planReferences } from "./reference-plan";
 import { getSql, type Sql } from "@/lib/db";
-import { registryDemoEnabled, registryDemoUserId } from "@/lib/env.server";
-import { appetiteAccess, incidentEventAccess, canAccessAuditPlan, continuityAccess, defaultGrantRows, GRANT_KEYS, isAppRole, isAuditPlanAbility, isRoleGrantConfigurable, levelRank, roleTitle } from "@/lib/registry/access";
+import { appetiteAccess, incidentEventAccess, canAccessAuditPlan, continuityAccess, defaultGrantRows, isAppRole, isAuditPlanAbility, isRoleGrantConfigurable, levelRank, roleTitle } from "@/lib/registry/access";
 import { summarizeWorkplace } from "@/lib/registry/workplace-analytics";
 import { normalizeDraft } from "@/lib/registry/draft";
 import { acceptanceGaps, classifyFileLink, materialAcceptanceChange } from "@/lib/registry/route";
@@ -26,6 +29,7 @@ import { storeAuditScores } from "@/lib/registry/audit/score";
 import { auditByRequest, requestKeyOf } from "@/lib/registry/audit/idempotency";
 import { setTechLink } from "@/lib/registry/on/tech-data";
 import { exchangeError } from "./exchange-error";
+import { writeAccessAudit } from "./access-audit.server";
 
 function clip(value, max) {
 	if (typeof value !== "string") return "";
@@ -41,6 +45,8 @@ function like(q) {
 const registryTransactionSql = new AsyncLocalStorage<Sql>();
 
 async function withRegistryTransaction<T>(work: (sql: Sql) => Promise<T>): Promise<T> {
+	const { ensureTestAccounts } = await import("./accounts.server");
+	await ensureTestAccounts();
 	const root = await getSql();
 	// Nested store calls, including access checks, must use the same connection.
 	return root.transaction((sql) => registryTransactionSql.run(sql, () => work(sql)));
@@ -93,7 +99,7 @@ async function decide(sql, actor, entity, entityId, kind, summary) {
     values (${entity}, ${entityId}, ${kind}, ${summary}, ${actor.id}, ${actor.label})
   `;
 }
-var ARCHIVE_TABLE = {
+const ARCHIVE_TABLE = {
 	process: "processes",
 	subprocess: "subprocesses",
 	risk: "risks",
@@ -111,6 +117,7 @@ async function rowName(sql, kind, id) {
 	return (await sql.query(kind === "transfer" ? `select contract as name from transfers where id = $1` : `select name from ${table} where id = $1`, [id]))[0]?.name || "";
 }
 async function archiveEntity(userId, kind, id) {
+	if (!Object.hasOwn(ARCHIVE_TABLE, kind)) throw new Error("Неизвестный вид записи");
 	const sql = await sqlClient();
 	const access = await fetchAccess(userId);
 	if ((!access.isAdmin && !access.allows["act.archive"]) || (kind === "plan" && !canAccessAuditPlan(access, "act.plan"))) {
@@ -144,6 +151,7 @@ async function archiveEntity(userId, kind, id) {
   return archive(sql);
 }
 async function purgeEntity(userId, kind, id) {
+	if (!Object.hasOwn(ARCHIVE_TABLE, kind)) throw new Error("Неизвестный вид записи");
 	const sql = await sqlClient();
 	if (!(await fetchAccess(userId)).isAdmin) throw new Error("Удалять записи может только администратор. Остальные убирают их в архив.");
 	const actor = await actorOf(sql, userId, "none");
@@ -174,14 +182,6 @@ async function audit(sql, actor, entity, entityId, action, summary) {
 	await sql`
     insert into audit_events (entity, entity_id, action, summary, actor_id, actor_label)
     values (${entity}, ${entityId}, ${action}, ${summary}, ${actor.id}, ${actor.label})
-  `;
-}
-async function ensureDict(sql, kind, value) {
-	const v = value.trim();
-	if (!v) return;
-	await sql`
-    insert into dictionaries (kind, value) values (${kind}, ${v})
-    on conflict (kind, value) do nothing
   `;
 }
 async function canonicalDict(sql, kind, value, previous) {
@@ -337,12 +337,12 @@ async function fetchOverview(userId) {
 	const auditRows = await sql`
     select id, action, summary, actor_label as "actorLabel", created_at::text as "createdAt"
     from audit_events
-    where ${access.isAdmin} or (
+    where entity <> 'auth' and (${access.isAdmin} or (
       entity = any(${visibleJournalEntities(access)}::text[])
       and (${Boolean(access.allows["view.transfers"])} or action <> 'transfer')
       and (${canReadLinkHistory(access)} or action not in ('link', 'unlink'))
       and action not in ('accept', 'sign')
-    )
+    ))
     order by id desc
     limit 8
   `;
@@ -2901,52 +2901,6 @@ async function ensureRiskTypes(sql, value) {
 		if (type && sub) await ensureDict(sql, "risk_subtype", `${type}|${sub}`);
 	}
 }
-async function requireDictEditor(sql, userId, kind) {
-	const access = await fetchEffectiveAccess(userId);
-	const riskDict = kind === "risk_type" || kind === "risk_subtype";
-	if (access.isAdmin || riskDict && ["sur", "sur_head"].includes(access.role)) return access;
-	throw new Error(riskDict ? "Типы рисков меняют сотрудник СУР и администратор" : "Справочники изменяет администрация");
-}
-async function addDictionary(userId, kind, value) {
-	const sql = await sqlClient();
-	const k = clip(kind, 40);
-	const v = clip(value, 300);
-	if (!k || !v) throw new Error("Заполните тип и значение");
-	await requireDictEditor(sql, userId, k);
-	await ensureDict(sql, k, v);
-}
-async function removeDictionary(userId, kind, value) {
-	const sql = await sqlClient();
-	const k = clip(kind, 40);
-	await requireDictEditor(sql, userId, k);
-	const v = clip(value, 300);
-	await sql.transaction(async (tx) => {
-		const [row] = await tx`update dictionaries set ref_active = false, ref_changed_by = ${userId}
-			where kind = ${k} and value = ${v} and ref_active returning id::text as id`;
-		if (row) {
-			await tx`insert into reference_operations (actor_id, origin, changes)
-				values (${userId}, 'table', ${JSON.stringify([{ id: row.id, kind: k, name: v, before: { active: true }, after: { active: false } }])}::jsonb)`;
-		}
-	});
-}
-async function addOrg(userId, employee, unit) {
-	const sql = await sqlClient();
-	await requireAdmin(sql, userId);
-	const e = clip(employee, 200);
-	const u = clip(unit, 200);
-	if (!e || !u) throw new Error("Укажите сотрудника и подразделение");
-	await ensureDict(sql, "employee", e);
-	await ensureDict(sql, "unit", u);
-	await sql`
-    insert into org_links (employee, unit) values (${e}, ${u})
-    on conflict (employee, unit) do nothing
-  `;
-}
-async function removeOrg(userId, employee, unit) {
-	const sql = await sqlClient();
-	await requireAdmin(sql, userId);
-	await sql`delete from org_links where employee = ${clip(employee, 200)} and unit = ${clip(unit, 200)}`;
-}
 async function findOrCreateNamed(sql, actor, table, prefix, name) {
 	const found = await sql.query(`select id from ${table} where lower(name) = lower($1) limit 1`, [name]);
 	if (found[0]) return found[0].id;
@@ -3502,6 +3456,16 @@ async function importProcesses(userId, rows) {
 		systems
 	};
 }
+async function seedDemo(userId) {
+	const access = await fetchAccess(userId);
+	if (!access.isAdmin) throw new Error("Учебный набор заменяет справочники и данные реестра. Это может сделать только администратор");
+	const root = await sqlClient();
+	return root.transaction(async (sql) => {
+		const actor = await actorOf(sql, userId, "none");
+		const { loadTextbook } = await import("./textbook");
+		return loadTextbook(sql, actor);
+	});
+}
 function cell(value) {
 	if (value === null || value === void 0) return "";
 	return String(value);
@@ -3514,7 +3478,7 @@ function plain(value) {
 function opt(value) {
 	return plain(value) || void 0;
 }
-var SYSTEM_HINTS = [
+const SYSTEM_HINTS = [
 	"Каталог доменных записей",
 	"Система резервного копирования",
 	"Расчетная платформа",
@@ -3788,98 +3752,30 @@ async function fetchReports(userId) {
 		}
 	];
 }
-var RENAMES = {
-	employee: [
-		["processes", "owner"],
-		["subprocesses", "owner"],
-		["risks", "owner"],
-		["controls", "executor"],
-		["kris", "owner"],
-		["it_systems", "owner"],
-		["outsource", "owner"],
-		["org_links", "employee"],
-		["assessments", "initiator"]
-	],
-	unit: [
-		["process_units", "unit_name"],
-		["org_links", "unit"],
-		["assessments", "unit"]
-	],
-	direction: [["processes", "direction"], ["assessments", "direction"]],
-	level: [["risks", "level_before"], ["risks", "level_after"]],
-	status: [["risks", "status"]],
-	pd: [
-		["processes", "is_pd"],
-		["subprocesses", "is_pd"],
-		["it_systems", "is_pd"],
-		["outsource", "is_pd"]
-	],
-	tp: [
-		["processes", "is_tp"],
-		["subprocesses", "is_tp"],
-		["it_systems", "is_tp"],
-		["outsource", "is_tp"]
-	],
-	risk_type: [["risks", "risk_type"]],
-	control_type: [["controls", "control_type"]],
-	kri_type: [["kris", "kri_type"]],
-	frequency: [["controls", "frequency"], ["kris", "frequency"]]
-};
-async function identityOf(sql, userId) {
-	const [row] = await sql`
-    select name, email, "emailVerified" from "user" where id = ${userId} limit 1
-  `;
-	return {
-		email: (row?.email || "").trim().toLowerCase(),
-		emailVerified: row?.emailVerified === true,
-		label: row?.name || row?.email || "Коллега"
-	};
-}
 
 async function fetchAccess(userId) {
-	return loadAccess(userId, true);
+	return cachedAccess("directory:" + userId, () => loadDirectoryAccess(userId));
 }
 
 export async function fetchEffectiveAccess(userId) {
-	return loadAccess(userId, false);
+	const { isAdmin, assigned, role, allows, profiles } = await accessFor(userId);
+	return { isAdmin, assigned, role, allows, profiles };
 }
 
-async function loadAccess(userId, includeDirectory) {
-	if (registryDemoEnabled()) {
-		const assigned = userId === registryDemoUserId;
-		const allows = Object.fromEntries(GRANT_KEYS.map(({ key }) => [key, assigned && key.startsWith("view.")]));
-		allows["demo.input"] = assigned;
-		return {
-			isAdmin: false, assigned, role: "eio" as const, allows, profiles: [],
-			roleTitle: assigned ? "Демо НФО" : "Роль не назначена",
-			email: "", label: assigned ? "Демо НФО" : "",
-			admins: [], members: [], grants: [], expertHolders: [],
-		};
-	}
+async function accessFor(userId) {
+  return cachedAccess("access:" + userId, () => loadAccess(userId));
+}
+
+async function loadAccess(userId) {
+	const { ensureTestAccounts } = await import("./accounts.server");
+	await ensureTestAccounts();
 	const sql = await sqlClient();
 	const who = await identityOf(sql, userId);
-	if (who.emailVerified && who.email) {
-		const pendingId = `email:${who.email}`;
-		await sql`
-      update app_admins set user_id = ${userId}, label = ${who.label}
-      where user_id = ${pendingId}
-        and not exists (select 1 from app_admins where user_id = ${userId})
-    `;
-		await sql`
-      update app_roles set user_id = ${userId}, label = ${who.label}
-      where user_id = ${pendingId}
-        and not exists (select 1 from app_roles where user_id = ${userId})
-    `;
-		await sql`
-      update expert_profiles pending set user_id = ${userId}, label = ${who.label}
-      where pending.user_id = ${pendingId}
-        and not exists (
-          select 1 from expert_profiles current_profile
-          where current_profile.user_id = ${userId} and current_profile.kind = pending.kind
-        )
-    `;
-	}
-	const [[admin], [member], profileRows] = await Promise.all([
+	// RR-151: общий dev-user получает права только в явном учебном режиме.
+	// RR-153: сотрудник, неактивный в справочнике, доступа не имеет.
+	const blocked = (userId === "dev-user" && !(await import("@/lib/runtime-mode")).trainingModeActive())
+		|| await deactivatedInDirectory(sql, who.email);
+	const [[admin], [member], profileRows] = blocked ? [[], [], []] : await Promise.all([
 		sql`select user_id from app_admins where user_id = ${userId}`,
 		sql`select role from app_roles where user_id = ${userId}`,
 		sql`select kind from expert_profiles where user_id = ${userId}`,
@@ -3890,8 +3786,7 @@ async function loadAccess(userId, includeDirectory) {
 	const profiles = [...new Set(profileRows.map((row) => row.kind).filter((kind) => kind === "it" || kind === "is"))];
 	const assigned = isAdmin || Boolean(assignedRole) || profiles.length > 0;
 	const canSeeHolders = isAdmin || profiles.length > 0 || role === "sur" || role === "sur_head" || role === "eio";
-	const canListAssignments = includeDirectory && isAdmin;
-	const grantRows = canListAssignments
+	const grantRows = isAdmin
 		? await sql`select role, key, allowed from role_grants`
 		: assignedRole ? await sql`select role, key, allowed from role_grants where role = ${role}` : [];
 	const defaults = defaultGrantRows();
@@ -3909,7 +3804,13 @@ async function loadAccess(userId, includeDirectory) {
 		}
 	}
 	allows["view.expertise"] = canSeeHolders;
-	if (!includeDirectory) return { isAdmin, assigned, role, allows, profiles };
+	return { isAdmin, assigned, role, allows, profiles, who, canSeeHolders, assignedRole, grantsByKey };
+}
+
+async function loadDirectoryAccess(userId) {
+  const { isAdmin, assigned, role, allows, profiles, who, canSeeHolders, assignedRole, grantsByKey } = await accessFor(userId);
+  const canListAssignments = isAdmin;
+  const sql = await sqlClient();
 
 	const [admins, members, holderRows] = await Promise.all([
 		canListAssignments ? sql`select user_id as "userId", email, label from app_admins order by label` : [],
@@ -3944,34 +3845,30 @@ async function requireAdmin(sql, userId) {
 	if (!access.isAdmin) throw new Error("Справочники изменяет администрация");
 	return access;
 }
-async function renameDictionary(userId, kind, from, to) {
-	const sql = await sqlClient();
-	const k = clip(kind, 40);
-	await requireDictEditor(sql, userId, k);
-	const prev = clip(from, 300);
-	const next = clip(to, 300);
-	if (!k || !prev || !next || prev === next) return;
-	await sql`update dictionaries set value = ${next} where kind = ${k} and value = ${prev}`;
-	await sql`
-    insert into dictionaries (kind, value) values (${k}, ${next})
-    on conflict (kind, value) do nothing
-  `;
-	for (const [table, column] of RENAMES[k] ?? []) await sql.query(`update ${table} set ${column} = $1 where ${column} = $2`, [next, prev]);
-}
 async function addAdmin(userId, email) {
-	const sql = await sqlClient();
-	await requireAdmin(sql, userId);
-	const e = clip(email, 200).toLowerCase();
-	if (!e.includes("@")) throw new Error("Укажите почту коллеги");
-	const found = await sql`
-    select id, name from "user" where lower(email) = ${e} and "emailVerified" limit 1
-  `;
-	const id = found[0]?.id || `email:${e}`;
-	const label = found[0]?.name || e;
-	await sql`
-    insert into app_admins (user_id, email, label) values (${id}, ${e}, ${label})
-    on conflict (user_id) do update set email = ${e}, label = ${label}
-  `;
+	// RR-152: изменение права и запись журнала в одной транзакции.
+	await withRegistryTransaction(async (sql) => {
+		await requireAdmin(sql, userId);
+		const e = clip(email, 200).toLowerCase();
+		if (!e.includes("@")) throw new Error("Укажите почту коллеги");
+		const found = await sql`
+      select id, name from "user" where lower(email) = ${e} and "emailVerified" limit 1
+    `;
+		const id = found[0]?.id || `email:${e}`;
+		const label = found[0]?.name || e;
+		const [before] = await sql`select email, label from app_admins where user_id = ${id}`;
+		await sql`
+      insert into app_admins (user_id, email, label) values (${id}, ${e}, ${label})
+      on conflict (user_id) do update set email = ${e}, label = ${label}
+    `;
+		const actor = await actorOf(sql, userId, "none");
+		await writeAccessAudit(sql, actor, {
+			entity: "access_admin", entityId: id, action: "grant",
+			summary: `Права администратора выданы: ${label} (${e})`,
+			before: { admin: Boolean(before), ...(before ?? {}) },
+			after: { admin: true, email: e, label },
+		});
+	});
 }
 async function removeAdmin(userId, targetId) {
 	await withRegistryTransaction(async (sql) => {
@@ -3985,7 +3882,15 @@ async function removeAdmin(userId, targetId) {
       `;
 			if (!other) throw new Error("Нельзя убрать последнего администратора");
 		}
-		await sql`delete from app_admins where user_id = ${id}`;
+		const removed = await sql`delete from app_admins where user_id = ${id} returning email, label`;
+		if (!removed[0]) return;
+		const actor = await actorOf(sql, userId, "none");
+		await writeAccessAudit(sql, actor, {
+			entity: "access_admin", entityId: id, action: "revoke",
+			summary: `Права администратора сняты: ${removed[0].label || removed[0].email || id}`,
+			before: { admin: true, email: removed[0].email, label: removed[0].label },
+			after: { admin: false },
+		});
 	});
 }
 async function fetchDraft(userId) {
@@ -5329,36 +5234,60 @@ async function fetchQuality(userId) {
 	};
 }
 async function assignRole(userId, email, role) {
-	const sql = await sqlClient();
-	await requireAdmin(sql, userId);
-	const e = clip(email, 200).toLowerCase();
-	if (!e || !isAppRole(role)) throw new Error("Укажите почту и роль");
-	const found = await sql`select id, name from "user" where lower(email) = ${e} and "emailVerified" limit 1`;
-	const id = found[0]?.id || `email:${e}`;
-	const label = found[0]?.name || e;
-	await sql`
-    insert into app_roles (user_id, email, label, role) values (${id}, ${e}, ${label}, ${role})
-    on conflict (user_id) do update set email = ${e}, label = ${label}, role = ${role}
-  `;
+	await withRegistryTransaction(async (sql) => {
+		await requireAdmin(sql, userId);
+		const e = clip(email, 200).toLowerCase();
+		if (!e || !isAppRole(role)) throw new Error("Укажите почту и роль");
+		const found = await sql`select id, name from "user" where lower(email) = ${e} and "emailVerified" limit 1`;
+		const id = found[0]?.id || `email:${e}`;
+		const label = found[0]?.name || e;
+		const [before] = await sql`select role from app_roles where user_id = ${id}`;
+		await sql`
+      insert into app_roles (user_id, email, label, role) values (${id}, ${e}, ${label}, ${role})
+      on conflict (user_id) do update set email = ${e}, label = ${label}, role = ${role}
+    `;
+		const actor = await actorOf(sql, userId, "none");
+		await writeAccessAudit(sql, actor, {
+			entity: "access_role", entityId: id, action: "assign",
+			summary: `Роль «${roleTitle(role)}» назначена: ${label} (${e})`,
+			before: { role: before?.role ?? null },
+			after: { role, email: e, label },
+		});
+	});
 }
 async function setExpertProfile(userId, input) {
-	const sql = await sqlClient();
-	await requireAdmin(sql, userId);
-	const kind = input.kind === "is" ? "is" : input.kind === "it" ? "it" : "";
-	if (!kind) throw new Error("Выберите профиль ИТ или ИБ");
-	const e = clip(input.email, 200).toLowerCase();
-	if (!e.includes("@")) throw new Error("Укажите почту коллеги");
-	if (input.enabled === false) {
-		await sql`delete from expert_profiles where lower(email) = ${e} and kind = ${kind}`;
-		return;
-	}
-	const found = await sql`select id, name from "user" where lower(email) = ${e} and "emailVerified" limit 1`;
-	const id = found[0]?.id || `email:${e}`;
-	const label = found[0]?.name || e;
-	await sql`
-    insert into expert_profiles (user_id, email, label, kind) values (${id}, ${e}, ${label}, ${kind})
-    on conflict (user_id, kind) do update set email = ${e}, label = ${label}
-  `;
+	await withRegistryTransaction(async (sql) => {
+		await requireAdmin(sql, userId);
+		const kind = input.kind === "is" ? "is" : input.kind === "it" ? "it" : "";
+		if (!kind) throw new Error("Выберите профиль ИТ или ИБ");
+		const e = clip(input.email, 200).toLowerCase();
+		if (!e.includes("@")) throw new Error("Укажите почту коллеги");
+		const actor = await actorOf(sql, userId, "none");
+		if (input.enabled === false) {
+			const removed = await sql`delete from expert_profiles where lower(email) = ${e} and kind = ${kind} returning user_id as "userId", label`;
+			for (const row of removed) {
+				await writeAccessAudit(sql, actor, {
+					entity: "access_expert", entityId: row.userId, action: "revoke",
+					summary: `Профиль эксперта ${kind.toUpperCase()} снят: ${row.label || e}`,
+					before: { profile: kind, email: e }, after: { profile: null },
+				});
+			}
+			return;
+		}
+		const found = await sql`select id, name from "user" where lower(email) = ${e} and "emailVerified" limit 1`;
+		const id = found[0]?.id || `email:${e}`;
+		const label = found[0]?.name || e;
+		const [before] = await sql`select kind from expert_profiles where user_id = ${id} and kind = ${kind}`;
+		await sql`
+      insert into expert_profiles (user_id, email, label, kind) values (${id}, ${e}, ${label}, ${kind})
+      on conflict (user_id, kind) do update set email = ${e}, label = ${label}
+    `;
+		await writeAccessAudit(sql, actor, {
+			entity: "access_expert", entityId: id, action: "grant",
+			summary: `Профиль эксперта ${kind.toUpperCase()} выдан: ${label} (${e})`,
+			before: { profile: before ? kind : null }, after: { profile: kind, email: e, label },
+		});
+	});
 }
 function canRequestExpertise(access) {
 	return Boolean(access.isAdmin || access.role === "sur" || access.role === "sur_head" || access.role === "eio");
@@ -5468,17 +5397,29 @@ async function reassignExpertRequest(userId, input) {
 	return { id };
 }
 async function saveRoleGrants(userId, rows) {
-	const sql = await sqlClient();
-	await requireAdmin(sql, userId);
-	const known = new Set(defaultGrantRows().map((item) => `${item.role}:${item.key}`));
-	for (const row of rows.slice(0, 200)) {
-		if (!isAppRole(row.role) || !known.has(`${row.role}:${row.key}`)) continue;
-		if (!isRoleGrantConfigurable(row.role, row.key)) continue;
-		await sql`
-      insert into role_grants (role, key, allowed) values (${row.role}, ${row.key}, ${Boolean(row.allowed)})
-      on conflict (role, key) do update set allowed = ${Boolean(row.allowed)}
-    `;
-	}
+	await withRegistryTransaction(async (sql) => {
+		await requireAdmin(sql, userId);
+		const defaults = new Map(defaultGrantRows().map((item) => [`${item.role}:${item.key}`, Boolean(item.allowed)]));
+		const actor = await actorOf(sql, userId, "none");
+		for (const row of rows.slice(0, 200)) {
+			const key = `${row.role}:${row.key}`;
+			if (!isAppRole(row.role) || !defaults.has(key)) continue;
+			if (!isRoleGrantConfigurable(row.role, row.key)) continue;
+			const allowed = Boolean(row.allowed);
+			const [current] = await sql`select allowed from role_grants where role = ${row.role} and key = ${row.key}`;
+			const previous = current ? Boolean(current.allowed) : defaults.get(key);
+			await sql`
+        insert into role_grants (role, key, allowed) values (${row.role}, ${row.key}, ${allowed})
+        on conflict (role, key) do update set allowed = ${allowed}
+      `;
+			if (previous === allowed) continue;
+			await writeAccessAudit(sql, actor, {
+				entity: "access_grant", entityId: key, action: allowed ? "allow" : "deny",
+				summary: `Право роли «${roleTitle(row.role)}» ${row.key}: ${allowed ? "разрешено" : "закрыто"}`,
+				before: { allowed: previous }, after: { allowed },
+			});
+		}
+	});
 }
 const INCIDENT_LINK_KINDS = ["process", "subprocess", "it", "os", "control"];
 function visibleIncidentLinkKinds(access) {
@@ -6621,6 +6562,7 @@ async function fetchArchive(userId) {
 	return chunks;
 }
 async function restoreEntity(userId, kind, id) {
+	if (!Object.hasOwn(ARCHIVE_TABLE, kind)) throw new Error("Неизвестный вид записи");
 	const sql = await sqlClient();
 	if (!(await fetchAccess(userId)).isAdmin) throw new Error("Вернуть из архива может администратор");
 	const table = ARCHIVE_TABLE[kind];
@@ -6696,7 +6638,19 @@ async function clearRegistry(userId, phrase) {
 	await audit(sql, await actorOf(sql, userId), "import", "registry", "clear", "Администратор очистил реестр для теста");
 }
 
-export { changeAuditPlan, readWorkbook, workbookFile, addAdmin, addDictionary, addOrg, approveAuditPlan, archiveEntity, assignRole, setExpertProfile, listExpertQueue, saveExpertRequest, answerExpertRequest, reassignExpertRequest, saveEmployee, setEmployeeActive, saveCounterparty, saveContract, buildRegistryFile, buildTemplateFile, clearRegistry, createAuditPlan, deleteAi, deleteAsset, deleteControl, deleteKri, deleteProcess, deleteRisk, deleteSubprocess, deleteTransfer, fetchAccess, fetchAi, fetchArchive, fetchAssessWindow, fetchAssets, fetchAuditPlans, fetchCatalogs, fetchControls, fetchDecisions, fetchDraft, fetchIncidents, fetchKris, fetchOverview, fetchProcess, fetchProcesses, fetchQuality, listAcceptanceDocuments, listAcceptanceRegistry, saveAcceptanceDocument, openAcceptanceReview, closeAcceptanceReview, fetchRecommendations, fetchReports, fetchRisk, fetchRisks, fetchUniverse, importProcesses, importWorkbookFile, linkAsset, linkControlProcess, unlinkControlProcess, linkControlSystem, linkControlToRisk, linkKriToRisk, linkRiskProcess, listTransfers, purgeEntity, recordAcceptanceAct, recordPlanCheck, refillPlanControls, removeAdmin, removeDictionary, removeOrg, renameDictionary, restoreEntity, saveAcceptance, saveAi, saveAssessWindow, saveAsset, saveControl, saveControlMarks, saveDraft, saveIncident, saveKri, saveProcess, saveProcessCard, saveReassessment, saveRecommendation, saveRisk, saveRiskCard, saveAnchoredCard, saveControlCard, saveKriCard, saveAssetCard, saveRoleGrants, saveSubprocess, saveTransfer, setRiskStatus, searchAssess, linkAssessUnit, startAuditPlan, submitAssessment, unlinkAsset, unlinkControl, unlinkControlSystem, unlinkKri, unlinkRiskProcess, claimRecord, finishProcessAssessment };
+async function addDictionary(userId, kind, value) {
+  const domain = await import("./dictionary.server");
+  return domain.addDictionary(userId, { kind, value }, registryTransactionSql.getStore());
+}
+async function removeDictionary(userId, kind, value) {
+  const domain = await import("./dictionary.server");
+  return domain.removeDictionary(userId, { kind, value }, registryTransactionSql.getStore());
+}
+async function renameDictionary(userId, kind, from, to) {
+  const domain = await import("./dictionary.server");
+  return domain.renameDictionary(userId, { kind, from, to }, registryTransactionSql.getStore());
+}
+export { changeAuditPlan, readWorkbook, workbookFile, addAdmin, addDictionary, approveAuditPlan, archiveEntity, assignRole, setExpertProfile, listExpertQueue, saveExpertRequest, answerExpertRequest, reassignExpertRequest, saveEmployee, setEmployeeActive, saveCounterparty, saveContract, buildRegistryFile, buildTemplateFile, clearRegistry, createAuditPlan, deleteAi, deleteAsset, deleteControl, deleteKri, deleteProcess, deleteRisk, deleteSubprocess, deleteTransfer, fetchAccess, fetchAi, fetchArchive, fetchAssessWindow, fetchAssets, fetchAuditPlans, fetchCatalogs, fetchControls, fetchDecisions, fetchDraft, fetchIncidents, fetchKris, fetchOverview, fetchProcess, fetchProcesses, fetchQuality, listAcceptanceDocuments, listAcceptanceRegistry, saveAcceptanceDocument, openAcceptanceReview, closeAcceptanceReview, fetchRecommendations, fetchReports, fetchRisk, fetchRisks, fetchUniverse, importProcesses, importWorkbookFile, linkAsset, linkControlProcess, unlinkControlProcess, linkControlSystem, linkControlToRisk, linkKriToRisk, linkRiskProcess, listTransfers, purgeEntity, recordAcceptanceAct, recordPlanCheck, refillPlanControls, removeAdmin, removeDictionary, renameDictionary, restoreEntity, saveAcceptance, saveAi, saveAssessWindow, saveAsset, saveControl, saveControlMarks, saveDraft, saveIncident, saveKri, saveProcess, saveProcessCard, saveReassessment, saveRecommendation, saveRisk, saveRiskCard, saveAnchoredCard, saveControlCard, saveKriCard, saveAssetCard, saveRoleGrants, saveSubprocess, saveTransfer, seedDemo, setRiskStatus, searchAssess, linkAssessUnit, startAuditPlan, submitAssessment, unlinkAsset, unlinkControl, unlinkControlSystem, unlinkKri, unlinkRiskProcess, claimRecord, finishProcessAssessment };
 
 
 
@@ -6791,9 +6745,7 @@ export async function editReferenceRows(userId: string, input: ReferenceInput[],
 				await sql`update dictionaries set value = ${after.name}, ref_active = ${after.active}, ref_changed_by = ${userId}
 					where id = ${before.id}::int`;
 				if (before.name !== after.name && after.kind !== "risk_type") {
-					for (const [table, column] of RENAMES[after.kind] ?? []) {
-						await sql.query(`update ${table} set ${column} = $1 where ${column} = $2`, [after.name, before.name]);
-					}
+					await renameDictionaryReferences(sql, after.kind, before.name, after.name);
 					if (after.kind === "unit") {
 						await sql`update org_units set name = ${after.name} where name = ${before.name}`;
 						await sql`update processes set primary_unit = ${after.name} where primary_unit = ${before.name}`;

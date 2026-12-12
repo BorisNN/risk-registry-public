@@ -1,4 +1,5 @@
 import { lazy, createContext, useContext, type MouseEvent, type ReactNode } from "react";
+import { previewPathPrefix } from "@/lib/preview-path-prefix";
 
 import {
   resolveRelatedCardTarget,
@@ -131,7 +132,8 @@ export function linkedCard(event: MouseEvent): CardTarget | undefined {
   const link = clickedInternalLink(event);
   if (!link) return;
   const { url, navigation } = link;
-  return resolveRelatedCardTarget(navigation, url.pathname, url.searchParams);
+  const prefix = previewPathPrefix(url.hostname, url.pathname) ?? "";
+  return resolveRelatedCardTarget(navigation, url.pathname.slice(prefix.length), url.searchParams);
 }
 
 export const dirtyCards = new Set<symbol>();

@@ -2,6 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { getSql, type Sql } from "@/lib/db";
 import { parseAgentSnapshot, employeeSourceConfig, readEmployeeSource, type EmployeeSource } from "./employee-source.server";
 import type { EmployeeSourcePerson } from "./employee-source";
+import { revokeAccessOfInactiveEmployees } from "./access-revoke.server";
 
 type Config = ReturnType<typeof employeeSourceConfig>;
 type Employee = {
@@ -252,6 +253,9 @@ async function applyPlan(sql: Sql, config: Config & { provider: EmployeeSource }
       select x.id, ${config.connectionId}, x."externalId" from jsonb_to_recordset(${JSON.stringify(batch)}::jsonb)
         as x(id text, "externalId" text) on conflict do nothing`;
   }
+  // RR-153: сотрудник, отсутствующий или выключенный в источнике, теряет доступ в той же транзакции.
+  const deactivated = [...missing.map(row => row.id), ...writes.filter(row => row.id && !row.active).map(row => row.id)];
+  await revokeAccessOfInactiveEmployees(sql, deactivated, { id: `system:employee-sync:${config.connectionId}`, label: `Синхронизация каталога (${provider})` });
   return counters;
 }
 

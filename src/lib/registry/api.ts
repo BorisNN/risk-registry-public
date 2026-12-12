@@ -1,3 +1,26 @@
+import { riskInputSchema, processInputSchema, controlInputSchema, riskCardSchema, processCardSchema, controlCardSchema, riskStatusSchema, registryRecordIdSchema, riskProcessLinkSchema, controlProcessLinkSchema, linkIdSchema, controlRiskLinkSchema, controlSystemLinkSchema, controlSystemUnlinkSchema, kriRiskLinkSchema, assetLinkSchema, assetUnlinkSchema, assetRemoveSchema, subprocessInputSchema, kriInputSchema, assetInputSchema, kriCardSchema, assetCardSchema, anchoredCardSchema } from "./card-input";
+import { importProcessesSchema, workbookUploadSchema } from "./import-input";
+import { acceptanceDocumentSchema, acceptanceFormSchema, acceptanceActSchema } from "./acceptance-input";
+import { claimRecordSchema, finishProcessAssessmentSchema, saveAiSchema } from "./claim-input";
+import { assessWindowSchema, confirmPeriodYearSchema, createAssessPeriodSchema, includeAssessRowsSchema, linkAssessUnitSchema } from "./assess-input";
+import { saveProcessCompositionSchema } from "./composition-input";
+import { loadCyclePlaceSchema } from "./cycle-place-input";
+import { loadCompositionBranchSchema } from "./composition-branch-input";
+import { loadWorkDetailSchema } from "./work-detail-input";
+import { loadExecutorsSchema } from "./executors-input";
+import { searchAssessSchema } from "./search-assess-input";
+import { loadAssessPlaceSchema } from "./assess-place-input";
+import { loadAssessDetailSchema } from "./assess-detail-input";
+import { saveAssessDraftSchema, startAssessRowSchema, completeAssessRowSchema, excludeAssessRowSchema, reviseAssessRowSchema } from "./assess-row-input";
+import { saveWorkDraftSchema, startWorkRowSchema, completeWorkRowSchema, excludeWorkRowSchema } from "./work-row-input";
+import { changeTaskDueSchema, cancelReviewTaskSchema, openFollowUpSchema, issueReviewTaskSchema } from "./task-input";
+import { detachWorkLinkSchema } from "./detach-link-input";
+import { dictionaryValueSchema, dictionaryRenameSchema } from "./dictionary-input";
+import { adminEmailSchema, adminIdSchema, apiKeyIdSchema, apiKeyIssueSchema, archiveCommandSchema, expertProfileSchema, roleAssignmentSchema } from "./admin-input";
+import { saveEmployeeSchema, setEmployeeActiveSchema } from "./employee-input";
+import { saveCounterpartySchema, saveContractSchema } from "./counterparty-input";
+import { saveExpertRequestSchema } from "./expert-input";
+import { orgLinkSchema } from "./org-link";
 import type { Page, PageInput } from "./pagination";
 import { canAccessAuditPlan, canReadRecommendations } from "@/lib/registry/access";
 import { reportLinks } from "@/lib/registry/ui-copy";
@@ -85,8 +108,6 @@ type StoreApi = {
   addDictionary: (userId: string, kind: string, value: string) => Promise<void>;
   removeDictionary: (userId: string, kind: string, value: string) => Promise<void>;
   renameDictionary: (userId: string, kind: string, from: string, to: string) => Promise<void>;
-  addOrg: (userId: string, employee: string, unit: string) => Promise<void>;
-  removeOrg: (userId: string, employee: string, unit: string) => Promise<void>;
   fetchAccess: (userId: string) => Promise<AccessInfo>;
   addAdmin: (userId: string, email: string) => Promise<void>;
   removeAdmin: (userId: string, userIdToRemove: string) => Promise<void>;
@@ -100,6 +121,7 @@ type StoreApi = {
   importWorkbookFile: (userId: string, filename: string, contentBase64: string) => Promise<ExchangeResult>;
   submitAssessment: (userId: string, data: AssessmentDraft) => Promise<AssessmentResult>;
   importProcesses: (userId: string, rows: ImportRow[]) => Promise<{ created: number; reused: number; systems: number }>;
+  seedDemo: (userId: string) => Promise<{ added: number }>;
   listTransfers: () => Promise<TransferRow[]>;
   saveTransfer: (userId: string, data: unknown) => Promise<void>;
   deleteTransfer: (userId: string, id: string) => Promise<void>;
@@ -224,30 +246,30 @@ export const getProcess = createServerFn({ method: "POST" })
 
 export const saveProcess = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: ProcessInput) => data)
+  .validator(processInputSchema)
   .handler(async ({ context, data }) => (await import("./registry-read.server")).withRegistryView(
     context.userId, "view.processes", async () => (await store()).saveProcess(context.userId, data)));
 
 export const saveProcessCard = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { process: ProcessInput; links?: unknown; tech?: { code?: string | null; incidentOwnerId?: string | null } }) => data)
+  .validator(processCardSchema)
   .handler(async ({ context, data }) => (await import("./registry-read.server")).withRegistryView(
     context.userId, "view.processes", async () => (await store()).saveProcessCard(context.userId, data)));
 
 export const removeProcess = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((id: string) => id)
+  .validator(registryRecordIdSchema)
   .handler(async ({ context, data }) => (await store()).deleteProcess(context.userId, data));
 
 export const saveSubprocess = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: SubInput) => data)
+  .validator(subprocessInputSchema)
   .handler(async ({ context, data }) => (await import("./registry-read.server")).withRegistryView(
     context.userId, "view.processes", async () => (await store()).saveSubprocess(context.userId, data)));
 
 export const removeSubprocess = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((id: string) => id)
+  .validator(registryRecordIdSchema)
   .handler(async ({ context, data }) => (await store()).deleteSubprocess(context.userId, data));
 
 export const listRisks = createServerFn({ method: "POST" })
@@ -264,13 +286,13 @@ export const getRisk = createServerFn({ method: "POST" })
 
 export const saveRisk = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: RiskInput) => data)
+  .validator(riskInputSchema)
   .handler(async ({ context, data }) => (await import("./registry-read.server")).withRegistryView(
     context.userId, "view.risks", async () => (await store()).saveRisk(context.userId, data)));
 
 export const saveRiskCard = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { risk: RiskInput; links?: unknown; expectedUpdatedAt?: string }) => data)
+  .validator(riskCardSchema)
   .handler(async ({ context, data }) => (await import("./registry-read.server")).withRegistryView(
     context.userId, "view.risks", async () => (await store()).saveRiskCard(context.userId, data)));
 
@@ -287,111 +309,90 @@ export const saveAnchoredCard = createServerFn({ method: "POST" })
     links?: unknown;
     requestKey?: string;
     expectedUpdatedAt?: string;
-  }) => data)
+  }) => {
+    const parsed = anchoredCardSchema.safeParse(data);
+    if (!parsed.success) throw new Error(JSON.stringify(parsed.error.issues, undefined, 2));
+    return parsed.data;
+  })
   .handler(async ({ context, data }) => (await store()).saveAnchoredCard(context.userId, data));
 
 export const saveControlCard = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { control: ControlInput; links?: unknown; expectedUpdatedAt?: string }) => data)
+  .validator(controlCardSchema)
   .handler(async ({ context, data }) => (await import("./registry-read.server")).withRegistryView(
     context.userId, "view.controls", async () => (await store()).saveControlCard(context.userId, data)));
 
 export const saveKriCard = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { kri: KriInput; addRisks?: string[]; createRisks?: unknown[]; expectedUpdatedAt?: string }) => data)
+  .validator(kriCardSchema)
   .handler(async ({ context, data }) => (await import("./registry-read.server")).withRegistryView(
     context.userId, "view.kri", async () => (await store()).saveKriCard(context.userId, data)));
 
 export const saveAssetCard = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { asset: AssetInput; creates?: unknown[]; expectedUpdatedAt?: string }) => data)
+  .validator(assetCardSchema)
   .handler(async ({ context, data }) => (await import("./registry-read.server")).withRegistryView(
     context.userId, "view.assets", async () => (await store()).saveAssetCard(context.userId, data)));
 
 export const setRiskStatus = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { id: string; status: string }) => data)
+  .validator(riskStatusSchema)
   .handler(async ({ context, data }) => (await import("./registry-read.server")).withRegistryView(
     context.userId, "view.risks", async () => (await store()).setRiskStatus(context.userId, data.id, data.status)));
 
 export const removeRisk = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((id: string) => id)
+  .validator(registryRecordIdSchema)
   .handler(async ({ context, data }) => (await store()).deleteRisk(context.userId, data));
 
 export const linkRiskProcess = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { riskId: string; processId: string; subprocessId: string }) => data)
+  .validator(riskProcessLinkSchema)
   .handler(async ({ context, data }) => (await import("./registry-links.server")).linkRiskProcess(context.userId, data));
 
 export const linkControlProcess = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { controlId: string; processId: string; subprocessId: string }) => data)
+  .validator(controlProcessLinkSchema)
   .handler(async ({ context, data }) => (await import("./registry-links.server")).linkControlProcess(context.userId, data));
 
 export const unlinkControlProcess = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((linkId: number) => linkId)
+  .validator(linkIdSchema)
   .handler(async ({ context, data }) => (await import("./registry-links.server")).unlinkControlProcess(context.userId, data));
 
 export const unlinkRiskProcess = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((linkId: number) => linkId)
+  .validator(linkIdSchema)
   .handler(async ({ context, data }) => (await import("./registry-links.server")).unlinkRiskProcess(context.userId, data));
 
 export const linkControlToRisk = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(
-    (data: {
-      riskId: string;
-      controlId: string;
-      name: string;
-      description: string;
-      controlType: string;
-      frequency: string;
-      executor: string;
-      source: string;
-      comment: string;
-    }) => data,
-  )
+  .validator(controlRiskLinkSchema)
   .handler(async ({ context, data }) => (await import("./registry-links.server")).linkControlToRisk(context.userId, data));
 
 export const unlinkControl = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((linkId: number) => linkId)
+  .validator(linkIdSchema)
   .handler(async ({ context, data }) => (await import("./registry-links.server")).unlinkControl(context.userId, data));
 
 export const linkControlSystem = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { controlId: string; itId: string; itName: string }) => data)
+  .validator(controlSystemLinkSchema)
   .handler(async ({ context, data }) => (await import("./registry-links.server")).linkControlSystem(context.userId, data));
 
 export const unlinkControlSystem = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { controlId: string; itId: string }) => data)
+  .validator(controlSystemUnlinkSchema)
   .handler(async ({ context, data }) => (await import("./registry-links.server")).unlinkControlSystem(context.userId, data.controlId, data.itId));
 
 export const linkKriToRisk = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(
-    (data: {
-      riskId: string;
-      kriId: string;
-      name: string;
-      metric: string;
-      kriType: string;
-      frequency: string;
-      owner: string;
-      source: string;
-      indicators: string;
-      comment: string;
-    }) => data,
-  )
+  .validator(kriRiskLinkSchema)
   .handler(async ({ context, data }) => (await import("./registry-links.server")).linkKriToRisk(context.userId, data));
 
 export const unlinkKri = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((linkId: number) => linkId)
+  .validator(linkIdSchema)
   .handler(async ({ context, data }) => (await import("./registry-links.server")).unlinkKri(context.userId, data));
 
 export const listControls = createServerFn({ method: "GET" })
@@ -401,13 +402,13 @@ export const listControls = createServerFn({ method: "GET" })
 
 export const saveControl = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: ControlInput) => data)
+  .validator(controlInputSchema)
   .handler(async ({ context, data }) => (await import("./registry-read.server")).withRegistryView(
     context.userId, "view.controls", async () => (await store()).saveControl(context.userId, data)));
 
 export const removeControl = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((id: string) => id)
+  .validator(registryRecordIdSchema)
   .handler(async ({ context, data }) => (await store()).deleteControl(context.userId, data));
 
 export const listKris = createServerFn({ method: "GET" })
@@ -417,13 +418,13 @@ export const listKris = createServerFn({ method: "GET" })
 
 export const saveKri = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: KriInput) => data)
+  .validator(kriInputSchema)
   .handler(async ({ context, data }) => (await import("./registry-read.server")).withRegistryView(
     context.userId, "view.kri", async () => (await store()).saveKri(context.userId, data)));
 
 export const removeKri = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((id: string) => id)
+  .validator(registryRecordIdSchema)
   .handler(async ({ context, data }) => (await store()).deleteKri(context.userId, data));
 
 export const listAssets = createServerFn({ method: "GET" })
@@ -433,62 +434,54 @@ export const listAssets = createServerFn({ method: "GET" })
 
 export const saveAsset = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: AssetInput) => data)
+  .validator(assetInputSchema)
   .handler(async ({ context, data }) => (await import("./registry-read.server")).withRegistryView(
     context.userId, "view.assets", async () => (await store()).saveAsset(context.userId, data)));
 
 export const removeAsset = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { kind: "it" | "os"; id: string }) => data)
+  .validator(assetRemoveSchema)
   .handler(async ({ context, data }) => (await store()).deleteAsset(context.userId, data.kind, data.id));
 
 export const linkAsset = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(
-    (data: { kind: "it" | "os"; assetId: string; name: string; processId: string; subprocessId: string }) =>
-      data,
-  )
+  .validator(assetLinkSchema)
   .handler(async ({ context, data }) => (await import("./registry-links.server")).linkAsset(context.userId, data));
 
 export const unlinkAsset = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { kind: "it" | "os"; linkId: number }) => data)
+  .validator(assetUnlinkSchema)
   .handler(async ({ context, data }) => (await import("./registry-links.server")).unlinkAsset(context.userId, data.kind, data.linkId));
 
 export const addDictionary = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { kind: string; value: string }) => data)
-  .handler(async ({ context, data }) => (await store()).addDictionary(context.userId, data.kind, data.value));
+  .validator(dictionaryValueSchema)
+  .handler(async ({ context, data }) => (await import("./dictionary.server")).addDictionary(context.userId, data));
 
 export const removeDictionary = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { kind: string; value: string }) => data)
-  .handler(async ({ context, data }) => (await store()).removeDictionary(context.userId, data.kind, data.value));
+  .validator(dictionaryValueSchema)
+  .handler(async ({ context, data }) => (await import("./dictionary.server")).removeDictionary(context.userId, data));
 
 export const renameDictionary = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { kind: string; from: string; to: string }) => data)
-  .handler(async ({ context, data }) => (await store()).renameDictionary(context.userId, data.kind, data.from, data.to));
+  .validator(dictionaryRenameSchema)
+  .handler(async ({ context, data }) => (await import("./dictionary.server")).renameDictionary(context.userId, data));
 
 export const addOrg = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { employee: string; unit: string }) => data)
-  .handler(async ({ context, data }) => (await store()).addOrg(context.userId, data.employee, data.unit));
+  .validator(orgLinkSchema)
+  .handler(async ({ context, data }) => (await import("./org-link.server")).addOrg(context.userId, data));
 
 export const removeOrg = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { employee: string; unit: string }) => data)
-  .handler(async ({ context, data }) => (await store()).removeOrg(context.userId, data.employee, data.unit));
+  .validator(orgLinkSchema)
+  .handler(async ({ context, data }) => (await import("./org-link.server")).removeOrg(context.userId, data));
 
-export const signupAvailability = createServerFn({ method: "GET" }).handler(async () => {
-  const { env, registryDemoEnabled, registrySignupEnabled } = await import("../env.server");
-  const demo = registryDemoEnabled();
-  const password = demo ? env("REGISTRY_DEMO_PUBLIC_PASSWORD") : undefined;
-  return {
-    demo,
-    signUp: registrySignupEnabled(),
-    demoAccess: password ? { email: "demo-nfo@example.com", password } : null,
-  };
+/** RR-151: учебные карточки входа с паролями — только в учебном режиме, иначе пустой список. */
+export const listTrainingLogins = createServerFn({ method: "GET" }).middleware([accessStatusMiddleware]).handler(async () => {
+  const accounts = await import("./accounts.server");
+  return accounts.listTrainingLogins();
 });
 
 export const getAccess = createServerFn({ method: "GET" })
@@ -497,12 +490,12 @@ export const getAccess = createServerFn({ method: "GET" })
 
 export const addAdmin = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((email: string) => email)
+  .validator(adminEmailSchema)
   .handler(async ({ context, data }) => (await store()).addAdmin(context.userId, data));
 
 export const removeAdmin = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((userId: string) => userId)
+  .validator(adminIdSchema)
   .handler(async ({ context, data }) => (await store()).removeAdmin(context.userId, data));
 
 export const getDraft = createServerFn({ method: "GET" })
@@ -521,7 +514,7 @@ export const listAi = createServerFn({ method: "GET" })
 
 export const saveAi = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { id: string; name: string; goal: string; processId: string }) => data)
+  .validator(saveAiSchema)
   .handler(async ({ context, data }) => (await import("./registry-read.server")).withRegistryView(
     context.userId, "view.assets", async () => (await store()).saveAi(context.userId, data)));
 
@@ -540,7 +533,7 @@ export const downloadRegistry = createServerFn({ method: "GET" })
 
 export const uploadRegistry = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { filename: string; contentBase64: string }) => data)
+  .validator(workbookUploadSchema)
   .handler(async ({ context, data }) => (await store()).importWorkbookFile(context.userId, data.filename, data.contentBase64));
 
 export const submitAssessment = createServerFn({ method: "POST" })
@@ -550,8 +543,12 @@ export const submitAssessment = createServerFn({ method: "POST" })
 
 export const importProcesses = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: ImportRow[]) => (Array.isArray(data) ? data.slice(0, 500) : []))
+  .validator(importProcessesSchema)
   .handler(async ({ context, data }) => (await store()).importProcesses(context.userId, data));
+
+export const seedDemo = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => (await store()).seedDemo(context.userId));
 
 export const getAssessWindow = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
@@ -559,7 +556,7 @@ export const getAssessWindow = createServerFn({ method: "GET" })
 
 export const saveAssessWindowFn = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { from: string; due: string }) => data)
+  .validator(assessWindowSchema)
   .handler(async ({ context, data }) => (await store()).saveAssessWindow(context.userId, data));
 
 export const clearRegistryFn = createServerFn({ method: "POST" })
@@ -592,29 +589,7 @@ export const listAcceptanceRegistry = createServerFn({ method: "GET" })
 
 export const saveAcceptanceDocument = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: {
-    id?: string;
-    title: string;
-    number?: string;
-    version?: number;
-    origin?: string;
-    fileUrl?: string;
-    decidedOn?: string;
-    reviewOn?: string;
-    reviewer?: string;
-    conditions?: string;
-    justification?: string;
-    riskIds?: string[];
-    register?: boolean;
-    validFrom?: string;
-    validTo?: string;
-    indefinite?: boolean;
-    reviewerEmployeeId?: string;
-    externalState?: string;
-    newVersion?: boolean;
-    signers?: { name?: string; authority?: string; employeeId?: string }[];
-    links?: { kind?: string; targetId?: string }[];
-  }) => data)
+  .validator(acceptanceDocumentSchema)
   .handler(async ({ context, data }) => (await store()).saveAcceptanceDocument(context.userId, data));
 
 export const openAcceptanceReview = createServerFn({ method: "POST" })
@@ -683,32 +658,32 @@ export const saveAcceptanceTemplateVersion = createServerFn({ method: "POST" })
 
 export const saveAcceptance = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: AcceptanceInput) => data)
+  .validator(acceptanceFormSchema)
   .handler(async ({ context, data }) => (await store()).saveAcceptance(context.userId, data));
 
 export const recordAcceptanceAct = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { riskId: string; role: string; person: string; action: string }) => data)
+  .validator(acceptanceActSchema)
   .handler(async ({ context, data }) => (await store()).recordAcceptanceAct(context.userId, data));
 
 export const claimRecord = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { kind: "process" | "subprocess"; id: string; action: "join" | "change-owner" }) => data)
+  .validator(claimRecordSchema)
   .handler(async ({ context, data }) => (await store()).claimRecord(context.userId, data));
 
 export const searchAssess = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { scope?: "unit" | "org"; unitId?: string; q?: string; limit?: number }) => data ?? {})
+  .validator(searchAssessSchema)
   .handler(async ({ context, data }) => (await store()).searchAssess(context.userId, data));
 
 export const linkAssessUnit = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { kind: "process" | "subprocess"; targetId: string; unitId: string }) => data)
+  .validator(linkAssessUnitSchema)
   .handler(async ({ context, data }) => (await store()).linkAssessUnit(context.userId, data));
 
 export const finishProcessAssessment = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { id: string; comment?: string }) => data)
+  .validator(finishProcessAssessmentSchema)
   .handler(async ({ context, data }) => (await store()).finishProcessAssessment(context.userId, data));
 
 async function assessServer() {
@@ -717,47 +692,47 @@ async function assessServer() {
 
 export const loadAssessPlace = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { unitId?: string; periodId?: string }) => data ?? {})
+  .validator(loadAssessPlaceSchema)
   .handler(async ({ context, data }) => (await assessServer()).loadAssessPlace(context.userId, data));
 
 export const createAssessPeriod = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { title?: string; startsOn?: string; dueOn?: string; unitId?: string }) => data)
+  .validator(createAssessPeriodSchema)
   .handler(async ({ context, data }) => (await assessServer()).createAssessPeriod(context.userId, data));
 
 export const includeAssessRows = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { periodId?: string; unitId?: string; expectedVersion?: number; items?: { kind?: string; id?: string }[] }) => data)
+  .validator(includeAssessRowsSchema)
   .handler(async ({ context, data }) => (await assessServer()).includeAssessRows(context.userId, data));
 
 export const excludeAssessRow = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { rowId?: string; reason?: string; rowVersion?: number }) => data)
+  .validator(excludeAssessRowSchema)
   .handler(async ({ context, data }) => (await assessServer()).excludeAssessRow(context.userId, data));
 
 export const saveAssessDraft = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { rowId?: string; conclusion?: string; comment?: string; rowVersion?: number }) => data)
+  .validator(saveAssessDraftSchema)
   .handler(async ({ context, data }) => (await assessServer()).saveAssessDraft(context.userId, data));
 
 export const startAssessRow = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { rowId?: string; rowVersion?: number }) => data)
+  .validator(startAssessRowSchema)
   .handler(async ({ context, data }) => (await assessServer()).startAssessRow(context.userId, data));
 
 export const completeAssessRow = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { rowId?: string; rowVersion?: number }) => data)
+  .validator(completeAssessRowSchema)
   .handler(async ({ context, data }) => (await assessServer()).completeAssessRow(context.userId, data));
 
 export const reviseAssessRow = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { rowId?: string; reason?: string; rowVersion?: number }) => data)
+  .validator(reviseAssessRowSchema)
   .handler(async ({ context, data }) => (await assessServer()).reviseAssessRow(context.userId, data));
 
 export const loadAssessDetail = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { rowId: string }) => data)
+  .validator(loadAssessDetailSchema)
   .handler(async ({ context, data }) => (await assessServer()).loadAssessDetail(context.userId, data.rowId));
 
 async function cycleServer() {
@@ -766,77 +741,77 @@ async function cycleServer() {
 
 export const loadCyclePlace = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { year?: number; unitId?: string; taskId?: string; registryId?: string }) => data ?? {})
+  .validator(loadCyclePlaceSchema)
   .handler(async ({ context, data }) => (await cycleServer()).loadCyclePlace(context.userId, data));
 
 export const confirmPeriodYear = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { periodId?: string; year?: number; unitId?: string }) => data)
+  .validator(confirmPeriodYearSchema)
   .handler(async ({ context, data }) => (await cycleServer()).confirmPeriodYear(context.userId, data));
 
 export const loadCompositionBranch = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { unitId: string; processId: string }) => data)
+  .validator(loadCompositionBranchSchema)
   .handler(async ({ context, data }) => (await cycleServer()).loadCompositionBranch(context.userId, data));
 
 export const saveProcessComposition = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: import("./assess-cycle").CompositionInput) => data)
+  .validator(saveProcessCompositionSchema)
   .handler(async ({ context, data }) => (await cycleServer()).saveProcessComposition(context.userId, data));
 
 export const issueReviewTask = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { mode?: string; year?: number; reviewKind?: string; unitId?: string; registryId?: string; scopeKind?: string; processId?: string; executorId?: string; reason?: string; dueOn?: string; note?: string; confirmParallel?: boolean; clientRequestId?: string; expectedVersion?: number }) => data)
+  .validator(issueReviewTaskSchema)
   .handler(async ({ context, data }) => (await cycleServer()).issueReviewTask(context.userId, data));
 
 export const saveWorkDraft = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { rowId?: string; conclusion?: string; comment?: string; rowVersion?: number }) => data)
+  .validator(saveWorkDraftSchema)
   .handler(async ({ context, data }) => (await cycleServer()).saveWorkDraft(context.userId, data));
 
 export const startWorkRow = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { rowId?: string; rowVersion?: number }) => data)
+  .validator(startWorkRowSchema)
   .handler(async ({ context, data }) => (await cycleServer()).startWorkRow(context.userId, data));
 
 export const completeWorkRow = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { rowId?: string; rowVersion?: number }) => data)
+  .validator(completeWorkRowSchema)
   .handler(async ({ context, data }) => (await cycleServer()).completeWorkRow(context.userId, data));
 
 export const excludeWorkRow = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { rowId?: string; reason?: string; rowVersion?: number }) => data)
+  .validator(excludeWorkRowSchema)
   .handler(async ({ context, data }) => (await cycleServer()).excludeWorkRow(context.userId, data));
 
 export const changeTaskDue = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { taskId?: string; dueOn?: string; reason?: string; version?: number }) => data)
+  .validator(changeTaskDueSchema)
   .handler(async ({ context, data }) => (await cycleServer()).changeTaskDue(context.userId, data));
 
 export const cancelReviewTask = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { taskId?: string; reason?: string; version?: number }) => data)
+  .validator(cancelReviewTaskSchema)
   .handler(async ({ context, data }) => (await cycleServer()).cancelTask(context.userId, data));
 
 export const openFollowUp = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { taskId?: string; reviewKind?: string; reason?: string; executorId?: string; dueOn?: string; clientRequestId?: string }) => data)
+  .validator(openFollowUpSchema)
   .handler(async ({ context, data }) => (await cycleServer()).openFollowUp(context.userId, data));
 
 export const loadWorkDetail = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { rowId: string; composition?: boolean }) => data)
+  .validator(loadWorkDetailSchema)
   .handler(async ({ context, data }) => (await cycleServer()).loadWorkDetail(context.userId, data.rowId, data.composition));
 
 export const detachWorkLink = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { rowId?: string; composition?: boolean; kind?: string; objectId?: string }) => data)
+  .validator(detachWorkLinkSchema)
   .handler(async ({ context, data }) => (await cycleServer()).detachWorkLink(context.userId, data));
 
 export const loadExecutors = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { unitId?: string; registryId?: string; processId?: string }) => data ?? {})
+  .validator(loadExecutorsSchema)
   .handler(async ({ context, data }) => (await cycleServer()).loadExecutors(context.userId, data));
 
 export const getQuality = createServerFn({ method: "GET" })
@@ -851,44 +826,39 @@ export const getReports = createServerFn({ method: "GET" })
     return tables.map((table) => ({ ...table, links: reportLinks(table.id, table.rows) }));
   });
 
-const ARCHIVE_KINDS = ["process", "subprocess", "risk", "control", "kri", "it", "os", "transfer", "ai", "incident", "plan"] as const;
-
 export const archiveRecord = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { kind: string; id: string }) => data)
-  .handler(async ({ context, data }) => {
-    if (!ARCHIVE_KINDS.includes(data.kind as (typeof ARCHIVE_KINDS)[number])) throw new Error("Неизвестный тип записи");
-    return (await store()).archiveEntity(context.userId, data.kind as (typeof ARCHIVE_KINDS)[number], data.id);
-  });
+  .validator(archiveCommandSchema)
+  .handler(async ({ context, data }) => (await store()).archiveEntity(context.userId, data.kind, data.id));
 
 export const assignRole = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { email: string; role: string }) => data)
+  .validator(roleAssignmentSchema)
   .handler(async ({ context, data }) => (await store()).assignRole(context.userId, data.email, data.role));
 
 export const saveEmployee = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { name: string; unit?: string }) => data)
+  .validator(saveEmployeeSchema)
   .handler(async ({ context, data }) => (await store()).saveEmployee(context.userId, data));
 
 export const setEmployeeActive = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { id: string; active: boolean }) => data)
+  .validator(setEmployeeActiveSchema)
   .handler(async ({ context, data }) => (await store()).setEmployeeActive(context.userId, data));
 
 export const saveCounterparty = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { name: string; inn?: string }) => data)
+  .validator(saveCounterpartySchema)
   .handler(async ({ context, data }) => (await store()).saveCounterparty(context.userId, data));
 
 export const saveContract = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { counterpartyId: string; number: string; kind?: string; startsOn?: string; endsOn?: string; terms?: string }) => data)
+  .validator(saveContractSchema)
   .handler(async ({ context, data }) => (await store()).saveContract(context.userId, data));
 
 export const setExpertProfile = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { email: string; kind: string; enabled?: boolean }) => data)
+  .validator(expertProfileSchema)
   .handler(async ({ context, data }) => (await store()).setExpertProfile(context.userId, data));
 
 export const listExpertQueue = createServerFn({ method: "GET" })
@@ -897,7 +867,7 @@ export const listExpertQueue = createServerFn({ method: "GET" })
 
 export const saveExpertRequest = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { kind: string; subjectKind: string; subjectId: string; question: string; expected?: string; reason?: string; dueOn: string }) => data)
+  .validator(saveExpertRequestSchema)
   .handler(async ({ context, data }) => (await store()).saveExpertRequest(context.userId, data));
 
 export const answerExpertRequest = createServerFn({ method: "POST" })
@@ -1015,11 +985,8 @@ export const listArchive = createServerFn({ method: "GET" })
 
 export const restoreRecord = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { kind: string; id: string }) => data)
-  .handler(async ({ context, data }) => {
-    if (!ARCHIVE_KINDS.includes(data.kind as (typeof ARCHIVE_KINDS)[number])) throw new Error("Неизвестный тип записи");
-    return (await store()).restoreEntity(context.userId, data.kind as (typeof ARCHIVE_KINDS)[number], data.id);
-  });
+  .validator(archiveCommandSchema)
+  .handler(async ({ context, data }) => (await store()).restoreEntity(context.userId, data.kind, data.id));
 
 async function keys() {
   return import("./api-keys.server");
@@ -1031,12 +998,12 @@ export const listApiKeys = createServerFn({ method: "GET" })
 
 export const createApiKey = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { label: string; scope: string }) => data)
+  .validator(apiKeyIssueSchema)
   .handler(async ({ context, data }) => (await keys()).createApiKey(context.userId, data.label, data.scope));
 
 export const revokeApiKey = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((id: string) => id)
+  .validator(apiKeyIdSchema)
   .handler(async ({ context, data }) => (await keys()).revokeApiKey(context.userId, data));
 
 async function integration() {

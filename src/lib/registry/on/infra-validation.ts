@@ -67,7 +67,7 @@ export function validateEndpoint(raw: unknown): Endpoint {
   let value = textField(row.value, 1000, "Адрес или телефон", true);
   if (kind === "ip") value = ipValue(value);
   if (kind === "domain") {
-    if (/[\/:@?#\s]/.test(value)) throw new Error("Укажите доменное имя без протокола и пути");
+    if (/[/:@?#\s]/.test(value)) throw new Error("Укажите доменное имя без протокола и пути");
     const ascii = domainToASCII(value.toLowerCase().replace(/\.$/, ""));
     if (ascii.length > 253 || !ascii.includes(".") || isIP(ascii) ||
       !ascii.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) throw new Error("Укажите доменное имя без протокола и пути");

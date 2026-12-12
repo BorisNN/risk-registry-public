@@ -53,10 +53,10 @@ export const DIRECTORY_REQUIREMENTS = [
   { key: "DIRECTORY_PROVIDER", label: "Источник каталога: keycloak или ad" },
   { key: "KEYCLOAK_ISSUER", label: "Адрес realm Keycloak для входа (OIDC)" },
   { key: "KEYCLOAK_CLIENT_ID", label: "Идентификатор клиента входа" },
-  { key: "KEYCLOAK_CLIENT_SECRET", label: "Секрет клиента из хранилища секретов" },
+  { key: "KEYCLOAK_CLIENT_SECRET", label: "Секрет клиента — только через защищённый канал, не в переписку" },
   { key: "BETTER_AUTH_URL", label: "Публичный адрес реестра" },
   { key: "DIRECTORY_ADMIN_URL", label: "Адрес чтения каталога (Admin API Keycloak или шлюз Active Directory)" },
-  { key: "DIRECTORY_TOKEN", label: "Токен чтения каталога из хранилища секретов" },
+  { key: "DIRECTORY_TOKEN", label: "Токен чтения каталога — только через защищённый канал" },
   { key: "DIRECTORY_UNIT_ATTRIBUTE", label: "Какой атрибут считать подразделением: department, OU или группа. Название само не выбирается" },
 ] as const;
 

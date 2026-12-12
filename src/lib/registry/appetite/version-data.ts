@@ -96,6 +96,22 @@ async function checkTarget(sql: Sql, row: Pick<LimitInput, "scope" | "targetId">
   if (!(await sql.query(TARGET_SQL[row.scope], [row.targetId])).length) throw exchangeError(400, "Выберите действующий объект лимита");
 }
 
+async function checkTargets(sql: Sql, limits: Pick<LimitInput, "scope" | "targetId">[]) {
+  const byScope = new Map<keyof typeof TARGET_SQL, Set<string>>();
+  for (const row of limits) {
+    if (row.scope === "risk_type" && row.targetId === "Прочее") continue;
+    const set = byScope.get(row.scope) ?? new Set();
+    set.add(row.targetId);
+    byScope.set(row.scope, set);
+  }
+  for (const [scope, ids] of byScope) {
+    if (!ids.size) continue;
+    const query = TARGET_SQL[scope].replace("= $1", "= any($1)");
+    const found = await sql.query(query, [Array.from(ids)]);
+    if (found.length !== ids.size) throw exchangeError(400, "Выберите действующий объект лимита");
+  }
+}
+
 export async function saveLimit(sql: Sql, actor: Actor, versionId: number, row: LimitInput) {
   if ((await lockVersion(sql, versionId)).status !== "draft") throw exchangeError(409, "Лимиты меняются только в черновике");
   await checkTarget(sql, row);
@@ -139,7 +155,7 @@ export async function stepVersion(sql: Sql, actor: Actor, rights: { edit: boolea
   if (rights.edit && row.status === "draft" && action === "submit") {
     const limits = await versionLimits(sql, id);
     if (!limits.length) throw exchangeError(400, "Добавьте хотя бы один лимит");
-    for (const limit of limits) await checkTarget(sql, limit);
+    await checkTargets(sql, limits);
     next = "pending";
   }
   if (rights.edit && row.status === "pending" && action === "withdraw" && [row.submittedBy, row.author].includes(actor.id)) next = "draft";
@@ -147,7 +163,7 @@ export async function stepVersion(sql: Sql, actor: Actor, rights: { edit: boolea
   if (rights.approve && row.status === "pending" && row.author !== actor.id && row.submittedBy !== actor.id) {
     if (action === "return" && comment) next = "draft";
     if (action === "approve") {
-      for (const limit of await versionLimits(sql, id)) await checkTarget(sql, limit);
+      await checkTargets(sql, await versionLimits(sql, id));
       next = "approved";
     }
   }

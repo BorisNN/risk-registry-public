@@ -79,6 +79,14 @@ const blankSub = (parentId: string): SubInput => ({
   comment: "",
 });
 
+function subInput(row: SubRow, parentId = row.parentId): SubInput {
+  return {
+    id: row.id, parentId, parentSubId: row.parentSubId || "",
+    name: row.name, description: row.description, owner: row.owner, ownerEmployeeId: row.ownerEmployeeId || "",
+    isPd: row.isPd, isTp: row.isTp, comment: row.comment,
+  };
+}
+
 function blockedSub(selfId: string, rows: { id: string; parentSubId?: string }[]): Set<string> {
   const blocked = new Set<string>();
   if (selfId) blocked.add(selfId);
@@ -221,13 +229,15 @@ export function InlineSubprocessEditor({ processId, id, code, readOnly = false }
   if (!canView) return <p className="text-sm text-muted">Карточка процесса недоступна для вашей роли.</p>;
   if (detail.isError) return <ErrorNote message={messageOf(detail.error)} onRetry={() => detail.refetch()} />;
   if (!record) return <p className="text-sm text-muted">Источник недоступен.</p>;
-  const sub = draft ?? record;
+  const sub = draft ?? subInput(record, processId);
   async function save() {
     if (!draft || saving) return;
     setSaving(true);
     setError("");
     try {
-      await saveSubprocess({ data: { ...draft, parentId: processId, parentSubId: undefined } });
+      const data = { ...draft, parentId: processId };
+      delete data.parentSubId;
+      await saveSubprocess({ data });
       await refresh();
       setDraft(null);
       toast.success("Данные подпроцесса сохранены");
@@ -646,7 +656,7 @@ export function ProcessEditor({ id, stay = false, draftKey, focusSubId = "", ini
             parentId=""
             canArchive={canArchive}
             focusId={focusSubId}
-            onOpen={(item) => setSub({ ...blankSub(currentId ?? ""), ...item, parentSubId: item.parentSubId || "" })}
+            onOpen={(item) => setSub(subInput(item, currentId ?? ""))}
             onNest={(item) => setSub({ ...blankSub(currentId ?? ""), parentSubId: item.id })}
             onArchive={(subId) => run(() => archiveRecord({ data: { kind: "subprocess", id: subId } }), "Подпроцесс в архиве")}
           />

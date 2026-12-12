@@ -25,10 +25,12 @@ import {
   Siren,
 } from "lucide-react";
 import { RedirectToSignIn, UserButton } from "@/lib/auth/gates";
+import { trainingModeEnabled } from "@/lib/auth/client";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { canAccessLevels, canReadOnJournal } from "@/lib/registry/access";
 import { getAccess } from "@/lib/registry/api";
 import type { AccessInfo } from "@/lib/registry/types";
+import { TEST_ACCOUNTS } from "@/lib/registry/test-accounts";
 import { useAuthedQuery } from "@/lib/registry/use-data";
 import { cn } from "@/lib/cn";
 import { BusyBar } from "@/components/busy-bar";
@@ -99,6 +101,48 @@ export function WorkplaceNavigation({ access }: { access: AccessInfo | undefined
         <p className="text-sm text-muted">Другие разделы доступны по правам вашей роли.</p>
       ) : null}
     </Panel>
+  );
+}
+
+const TRAINING_OPTIONS = [
+  { id: "", label: "Администратор" },
+  { id: TEST_ACCOUNTS.orlova.id, label: "Орлова · Казначейство" },
+  { id: TEST_ACCOUNTS.sokolov.id, label: "Соколов · Бухгалтерия" },
+  { id: TEST_ACCOUNTS.volkov.id, label: "Волков · владелец и эксперт ИТ" },
+  { id: TEST_ACCOUNTS.kuznetsova.id, label: "Кузнецова · владелец и эксперт ИБ" },
+] as const;
+
+function TrainingSwitch() {
+  const [value, setValue] = useState("");
+  useEffect(() => {
+    if (!trainingModeEnabled) return;
+    const id = localStorage.getItem("rr-training-user") || "";
+    if (TRAINING_OPTIONS.some((item) => item.id === id)) setValue(id);
+  }, []);
+  if (!trainingModeEnabled) return null;
+  return (
+    <div className="border-t border-line px-4 py-2 lg:px-6">
+      <label className="flex min-w-0 items-center gap-2 text-sm">
+        <span className="shrink-0 text-muted">Учебный вход</span>
+        <span className="min-w-0 flex-1">
+          <select
+            aria-label="Учебный вход"
+            className="h-11 w-full min-w-0 rounded-sm border border-line bg-surface px-2 text-sm"
+            value={value}
+            onChange={(event) => {
+              const next = event.target.value;
+              if (next) localStorage.setItem("rr-training-user", next);
+              else localStorage.removeItem("rr-training-user");
+              window.location.reload();
+            }}
+          >
+            {TRAINING_OPTIONS.map((item) => (
+              <option key={item.label} value={item.id}>{item.label}</option>
+            ))}
+          </select>
+        </span>
+      </label>
+    </div>
   );
 }
 
@@ -178,6 +222,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <UserButton />
           </div>
         </div>
+        <TrainingSwitch />
       </header>
       {menuOpen ? (
         <div className="fixed inset-0 z-40 bg-surface lg:hidden" role="dialog" aria-modal="true" aria-label="Разделы">

@@ -1,3 +1,4 @@
+import { csvCell } from "./csv.ts";
 export type SheetGrid = {
   name: string;
   columns: string[];
@@ -297,15 +298,10 @@ export function templateGrids(): SheetGrid[] {
   ];
 }
 
-function csvCell(value: string): string {
-  if (/[";\n\r]/.test(value)) return `"${value.replaceAll('"', '""')}"`;
-  return value;
-}
-
 export function gridsToCsv(grids: SheetGrid[]): string {
   return `${grids
     .map((grid) => {
-      const body = [grid.columns.join(";"), ...grid.rows.map((row) => row.map((cell) => csvCell(cell ?? "")).join(";"))].join(
+      const body = [grid.columns.map(csvCell).join(";"), ...grid.rows.map((row) => row.map((cell) => csvCell(cell ?? "")).join(";"))].join(
         "\n",
       );
       return `# ${grid.name}\n${body}`;

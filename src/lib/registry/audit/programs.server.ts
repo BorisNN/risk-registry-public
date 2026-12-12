@@ -153,7 +153,7 @@ export async function fetchPlannableLines(userId: string): Promise<PlannableProg
   return (await plannableLines(sql)) as PlannableProgram[];
 }
 
-/* Область годового плана и план тестирования тематической проверки. */
+/* Этап 5: шаг 1 годового плана и план тестирования тематической проверки. */
 
 export async function saveAnnualScope(
   userId: string,
