@@ -413,7 +413,7 @@ export function ProcessEditor({ id, stay = false, draftKey, focusSubId = "", ini
       const wasNew = isNew;
       const saved = hosted && draftKey
         ? await saveAnchoredCard({ data: { kind: "process", process: { ...form, id: hosted.serverId || "", units: form.units }, anchor: anchorPayload(hosted.anchor), requestKey: hosted.requestKey, expectedUpdatedAt: stamp, links } })
-        : await saveProcessCard({ data: { process: { ...form, id: currentId ?? "" }, links, tech: techPending ?? undefined } });
+        : await saveProcessCard({ data: { process: { ...form, id: currentId ?? "" }, links, tech: techPending ?? undefined } as any });
       const next = { ...form, id: saved.id };
       setForm(next);
       setBase(next);

@@ -119,7 +119,7 @@ export function AssetsScreen({ linkedCardId }: { linkedCardId?: string }) {
             expectedUpdatedAt: stamp,
             creates: pending.map((item) => item.entity === "process"
               ? { kind: "process", name: String(item.payload.name ?? ""), process: item.payload }
-              : { kind: "control", name: String(item.payload.name ?? ""), control: item.payload }),
+              : { kind: "control", name: String(item.payload.name ?? ""), control: item.payload }) as any,
           },
         })
         : await saveAsset({ data: form });

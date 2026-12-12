@@ -158,7 +158,7 @@ export function ControlEditor({ id, mode = "page", draftKey, initialRisk, onSave
       const links = withRisk(linkPayload());
       const saved = hosted && draftKey
         ? await saveAnchoredCard({ data: { kind: "control", control: { ...form, id: hosted.serverId || "" }, anchor: cleanAnchor(hosted.anchor), requestKey: hosted.requestKey, expectedUpdatedAt: stamp, links } })
-        : await saveControlCard({ data: { control: { ...form, id: currentId }, links, expectedUpdatedAt: stamp } });
+        : await saveControlCard({ data: { control: { ...form, id: currentId }, links, expectedUpdatedAt: stamp } as any });
       const next = { ...form, id: saved.id };
       setForm(next);
       setBase(next);

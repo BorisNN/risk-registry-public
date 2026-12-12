@@ -37,6 +37,7 @@ import { Route as StressRouteImport } from './routes/stress'
 import { Route as SurRouteImport } from './routes/sur'
 import { Route as TransfersRouteImport } from './routes/transfers'
 import { Route as UniverseRouteImport } from './routes/universe'
+import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as AuditsIdRouteImport } from './routes/audits.$id'
 import { Route as AuditsNewRouteImport } from './routes/audits.new'
 import { Route as ComplianceLevelDeterminationRouteImport } from './routes/compliance.level-determination'
@@ -213,6 +214,11 @@ const TransfersRoute = TransfersRouteImport.update({
 const UniverseRoute = UniverseRouteImport.update({
   id: '/universe',
   path: '/universe',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiHealthRoute = ApiHealthRouteImport.update({
+  id: '/api/health',
+  path: '/api/health',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuditsIdRoute = AuditsIdRouteImport.update({
@@ -434,6 +440,7 @@ export interface FileRoutesByFullPath {
   '/sur': typeof SurRoute
   '/transfers': typeof TransfersRoute
   '/universe': typeof UniverseRoute
+  '/api/health': typeof ApiHealthRoute
   '/audits/$id': typeof AuditsIdRoute
   '/audits/new': typeof AuditsNewRoute
   '/compliance/level-determination': typeof ComplianceLevelDeterminationRoute
@@ -498,6 +505,7 @@ export interface FileRoutesByTo {
   '/sur': typeof SurRoute
   '/transfers': typeof TransfersRoute
   '/universe': typeof UniverseRoute
+  '/api/health': typeof ApiHealthRoute
   '/audits/$id': typeof AuditsIdRoute
   '/audits/new': typeof AuditsNewRoute
   '/compliance/level-determination': typeof ComplianceLevelDeterminationRoute
@@ -566,6 +574,7 @@ export interface FileRoutesById {
   '/sur': typeof SurRoute
   '/transfers': typeof TransfersRoute
   '/universe': typeof UniverseRoute
+  '/api/health': typeof ApiHealthRoute
   '/audits/$id': typeof AuditsIdRoute
   '/audits/new': typeof AuditsNewRoute
   '/compliance/level-determination': typeof ComplianceLevelDeterminationRoute
@@ -635,6 +644,7 @@ export interface FileRouteTypes {
     | '/sur'
     | '/transfers'
     | '/universe'
+    | '/api/health'
     | '/audits/$id'
     | '/audits/new'
     | '/compliance/level-determination'
@@ -699,6 +709,7 @@ export interface FileRouteTypes {
     | '/sur'
     | '/transfers'
     | '/universe'
+    | '/api/health'
     | '/audits/$id'
     | '/audits/new'
     | '/compliance/level-determination'
@@ -766,6 +777,7 @@ export interface FileRouteTypes {
     | '/sur'
     | '/transfers'
     | '/universe'
+    | '/api/health'
     | '/audits/$id'
     | '/audits/new'
     | '/compliance/level-determination'
@@ -834,6 +846,7 @@ export interface RootRouteChildren {
   SurRoute: typeof SurRoute
   TransfersRoute: typeof TransfersRoute
   UniverseRoute: typeof UniverseRoute
+  ApiHealthRoute: typeof ApiHealthRoute
   AuditsIdRoute: typeof AuditsIdRoute
   AuditsNewRoute: typeof AuditsNewRoute
   ComplianceLevelDeterminationRoute: typeof ComplianceLevelDeterminationRoute
@@ -1057,6 +1070,13 @@ declare module '@tanstack/react-router' {
       path: '/universe'
       fullPath: '/universe'
       preLoaderRoute: typeof UniverseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/health': {
+      id: '/api/health'
+      path: '/api/health'
+      fullPath: '/api/health'
+      preLoaderRoute: typeof ApiHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/audits/$id': {
@@ -1420,6 +1440,7 @@ const rootRouteChildren: RootRouteChildren = {
   SurRoute: SurRoute,
   TransfersRoute: TransfersRoute,
   UniverseRoute: UniverseRoute,
+  ApiHealthRoute: ApiHealthRoute,
   AuditsIdRoute: AuditsIdRoute,
   AuditsNewRoute: AuditsNewRoute,
   ComplianceLevelDeterminationRoute: ComplianceLevelDeterminationRoute,
@@ -1451,10 +1472,11 @@ export const routeTree = rootRouteImport
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
+import type { startInstance } from './start.ts'
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
     router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }
