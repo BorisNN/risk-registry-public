@@ -1,10 +1,11 @@
+import { addDictionary } from "./dictionary.server";
+import { addOrg } from "./org-link.server";
+import { orgLinkSchema } from "./org-link";
 import { getSql, type Sql } from "@/lib/db";
 import { code, optionalText, parseRegistryDocument, text, type RegistryDocument } from "@/lib/registry/document";
 import { exchangeError } from "@/lib/registry/exchange-error";
 import { asRecord } from "@/lib/registry/template-profile";
 import {
-  addDictionary,
-  addOrg,
   linkAsset,
   linkControlSystem,
   linkControlToRisk,
@@ -277,12 +278,12 @@ async function applyRegistryDocument(sql: Sql, userId: string, doc: RegistryDocu
   };
   for (const row of doc.dictionaries) {
     if (!row.kind || !row.value) continue;
-    await addDictionary(userId, row.kind, row.value);
+    await addDictionary(userId, { kind: row.kind, value: row.value }, sql);
     report.dictionaries += 1;
   }
   for (const row of doc.org) {
     if (!row.employee || !row.unit) continue;
-    await addOrg(userId, row.employee, row.unit);
+    await addOrg(userId, orgLinkSchema.parse({ employee: row.employee, unit: row.unit }), sql);
     report.org += 1;
   }
   for await (const { row, name, id } of matchedRows(sql, "processes", doc.processes)) {

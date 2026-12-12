@@ -478,7 +478,7 @@ export function RiskEditor({ id, initialProcessId = "", initialSubprocessId = ""
       }
       const saved = hosted && draftKey
         ? await saveAnchoredCard({ data: { kind: "risk", risk: { ...form, id: hosted.serverId || "" }, anchor: anchorPayload(hosted.anchor), requestKey: hosted.requestKey, expectedUpdatedAt: stamp, links: payloadLinks } })
-        : await saveRiskCard({ data: { risk: { ...form, id: serverId }, links: payloadLinks, expectedUpdatedAt: stamp } });
+        : await saveRiskCard({ data: { risk: { ...form, id: serverId }, links: payloadLinks, expectedUpdatedAt: stamp } as any });
       const next = { ...form, id: saved.id };
       const updatedAt = "updatedAt" in saved ? saved.updatedAt : "";
       setForm(next);

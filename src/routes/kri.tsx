@@ -96,7 +96,7 @@ export function KriScreen({ linkedCardId, pageId }: { linkedCardId?: string; pag
     try {
       const pending = draftsForOwner(`kri:${form.id || "new"}`).filter((item) => item.localAccepted && !item.serverId && item.entity === "risk");
       const saved = pending.length
-        ? await saveKriCard({ data: { kri: form, createRisks: pending.map((item) => ({ name: String(item.payload.name ?? ""), risk: item.payload })), expectedUpdatedAt: stamp } })
+        ? await saveKriCard({ data: { kri: form, createRisks: pending.map((item) => ({ name: String(item.payload.name ?? ""), risk: item.payload })) as any, expectedUpdatedAt: stamp } })
         : await saveKri({ data: form });
       const next = { ...form, id: saved.id };
       markSaved(next);

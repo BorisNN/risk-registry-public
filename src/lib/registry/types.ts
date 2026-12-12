@@ -812,7 +812,7 @@ export type AuditPlanItem = {
   result: string;
   controlId: string;
   controlName: string;
-  /** План тестирования. */
+  /** План тестирования (этап 5). */
   objective: string;
   methods: string[];
   sources: string;

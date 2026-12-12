@@ -1,3 +1,4 @@
+import { revokeAccessOfInactiveEmployees } from "./access-revoke.server";
 import { getSql, type Sql } from "@/lib/db";
 import {
   MATCH_FIELDS,
@@ -184,6 +185,9 @@ export async function applyDirectorySnapshot(userId: string, raw: unknown) {
       await tx`delete from directory_groups where provider = ${snapshot.provider} and not (key = any(${keys.length ? keys : ["__none__"]}::text[]))`;
     }
     await attachEmployeeUnits(tx);
+    // RR-153: выключенные снимком сотрудники теряют доступ в той же транзакции.
+    const inactive = plan.actions.flatMap((action) => action.op === "disable" ? [action.id] : (action.op === "update" || action.op === "link") && !action.person.active ? [action.id] : []);
+    await revokeAccessOfInactiveEmployees(tx, inactive, { id: userId, label: access.label });
   });
   const tally = counts(plan.actions);
   const runId = await nextId(sql, "DIR");
@@ -236,7 +240,7 @@ async function mappingMembers(sql: Sql, sourceKind: string, sourceKey: string) {
     return sql<{ email: string }>`
       select e.email from directory_group_members m
       join employees e on e.id = m.employee_id
-      where m.group_key = ${sourceKey} and e.email <> ''
+      where m.group_key = ${sourceKey} and e.email <> '' and e.active
     `;
   }
   return sql<{ email: string }>`select email from employees where unit_key = ${sourceKey} and email <> '' and active`;

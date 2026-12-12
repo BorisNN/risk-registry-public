@@ -1,3 +1,4 @@
+import { databaseFailure } from "./request-context.server";
 import { pendingMigrations } from "../../scripts/migration-plan.mjs";
 
 /** Which database backend is active. */
@@ -10,7 +11,12 @@ const rawDatabaseUrl =
 const databaseUrl =
   rawDatabaseUrl && rawDatabaseUrl.trim() ? rawDatabaseUrl : undefined;
 
-/** Use PostgreSQL when configured, or PGLite for isolated local development. */
+/**
+ * Active backend: real **Neon** when `DATABASE_URL` is set (deployed / configured
+ * sandbox), otherwise a local embedded **PGLite** (Postgres compiled to WASM) so
+ * the app has a working database even with nothing configured — the live preview
+ * included. Swap in Neon later by just setting `DATABASE_URL`; no code changes.
+ */
 export const dbSource: DbSource = databaseUrl ? "neon" : "pglite";
 
 /**
@@ -67,14 +73,12 @@ type Run = <T>(text: string, params: unknown[]) => Promise<T[]>;
 
 /** Wrap a query runner in the tagged-template + `.query()` `Sql` surface. */
 function toSql(run: Run, transaction?: Sql["transaction"]): Sql {
-  // Database drivers throw errors with extra fields the framework cannot
-  // serialize. A plain Error keeps the message visible in the interface.
+  // Keep driver diagnostics server-side and return a correlated error.
   const safe: Run = async (text, params) => {
     try {
       return await run(text, params);
     } catch (error) {
-      const message = error instanceof Error && error.message ? error.message : "Ошибка базы";
-      throw new Error(message);
+      throw databaseFailure(error);
     }
   };
   const sql = (async <T = Record<string, unknown>>(
@@ -96,24 +100,21 @@ function createNeonSql(): Promise<Sql> {
   globalRef.__pgSqlPromise__ ??= (async () => {
     // Regular Postgres driver: node-postgres (`pg`) — works directly with Neon's
     // pooled endpoint. One pool per process; warm serverless instances reuse it.
-    const { Pool, types } = await import("pg");
-    types.setTypeParser(OID_INT8, Number);
-    types.setTypeParser(OID_DATE, identity);
-    types.setTypeParser(OID_INTERVAL, identity);
-    const pool = new Pool({ connectionString: databaseUrl });
+    const { getPostgresPool } = await import("./pg-pool.server");
+    const pool = getPostgresPool(databaseUrl!);
     return toSql(async <T>(text: string, params: unknown[]) => {
       const res = await pool.query(text, params);
       return res.rows as T[];
     }, async (work) => {
-      const client = await pool.connect();
+      const client = await pool.connect().catch(error => { throw databaseFailure(error); });
       try {
-        await client.query("BEGIN");
+        await client.query("BEGIN").catch(error => { throw databaseFailure(error); });
         const result = await work(toSql(async <T>(text: string, params: unknown[]) =>
           (await client.query(text, params)).rows as T[]));
-        await client.query("COMMIT");
+        await client.query("COMMIT").catch(error => { throw databaseFailure(error); });
         return result;
       } catch (error) {
-        await client.query("ROLLBACK");
+        await client.query("ROLLBACK").catch(error => { throw databaseFailure(error); });
         throw error;
       } finally {
         client.release();

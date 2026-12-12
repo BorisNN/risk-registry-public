@@ -37,7 +37,8 @@ export function validateVersion(raw: unknown): VersionInput {
 
 export function validateLimit(raw: unknown): LimitInput {
   const row = (raw ?? {}) as LimitInput;
-  if (!Object.hasOwn(SCOPES, row.scope) || !Object.hasOwn(METRICS, row.metric)) throw new Error("Выберите область и показатель");
+  if (typeof row.scope !== "string" || typeof row.metric !== "string" ||
+    !Object.hasOwn(SCOPES, row.scope) || !Object.hasOwn(METRICS, row.metric)) throw new Error("Выберите область и показатель");
   const compatible = row.scope === "kri" ? row.metric === "kri" :
     row.scope === "tech_process" ? row.metric.startsWith("on_") : row.metric === "residual";
   if (!compatible) throw new Error("Показатель не соответствует области лимита");

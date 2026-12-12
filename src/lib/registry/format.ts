@@ -1,3 +1,4 @@
+import { csvCell } from "./csv.ts";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 
@@ -9,8 +10,7 @@ export function formatWhen(value: string | Date | null | undefined): string {
 }
 
 export function downloadCsv(filename: string, columns: string[], rows: string[][]) {
-  const esc = (cell: string) => `"${cell.replaceAll('"', '""')}"`;
-  const body = [columns, ...rows].map((row) => row.map((cell) => esc(cell ?? "")).join(";")).join("\n");
+  const body = [columns, ...rows].map((row) => row.map((cell) => csvCell(cell ?? "")).join(";")).join("\n");
   const blob = new Blob([`\uFEFF${body}`], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

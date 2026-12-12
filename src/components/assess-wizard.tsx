@@ -99,7 +99,7 @@ function subtreeHasBody(sub) {
 function unnamedLinked(nodes) {
 	return nodes.some((sub) => !sub.name.trim() && subtreeHasBody(sub) || unnamedLinked(sub.subprocesses));
 }
-var SESSION_KEY = "kontur-assessment-session";
+const SESSION_KEY = "kontur-assessment-session";
 function readSession() {
 	try {
 		const raw = localStorage.getItem(SESSION_KEY);
@@ -985,7 +985,7 @@ function WordPicker({ value, options, placeholder, onText, onPick }) {
 		}) : null]
 	});
 }
-var LINK_KINDS = [
+const LINK_KINDS = [
 	["it", "ИТ-система"],
 	["os", "Аутсорс"],
 	["ai", "Использование ИИ"],
@@ -1020,7 +1020,7 @@ function bundleKey(kind) {
 	if (kind === "control") return "controls";
 	return "kris";
 }
-var CHIP_LABEL = {
+const CHIP_LABEL = {
 	it: "ИТ",
 	os: "Аутсорс",
 	ai: "ИИ",
